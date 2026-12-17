@@ -1,0 +1,1 @@
+- Dragging files, screenshots and images onto a conversation, including its message field, attaches them.

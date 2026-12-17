@@ -70,14 +70,9 @@ extension View {
     }
 
     func attachmentDropTarget(store: AttachmentStore, key: String) -> some View {
-        onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            for provider in providers {
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { @Sendable data, _ in
-                    guard let data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else { return }
-                    Task { @MainActor in store.stage([url], for: key) }
-                }
-            }
-            return !providers.isEmpty
+        // Read the drag pasteboard during the drop: a screenshot thumbnail deletes its file once the drop ends.
+        onDrop(of: [.fileURL, .pdf, .gif, .png, .jpeg, .tiff], isTargeted: nil) { _ in
+            store.pasteFiles(from: NSPasteboard(name: .drag), for: key)
         }
     }
 }

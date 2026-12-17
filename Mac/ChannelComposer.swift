@@ -352,7 +352,7 @@ private struct ComposerEditor: NSViewRepresentable {
             } else { super.handleEditingKey(event) }
         }
         // AppKit checks readable types before enabling Paste for a plain-text view.
-        private static let attachmentTypes: [NSPasteboard.PasteboardType] = [.fileURL, .pdf, .png, .tiff]
+        private static let attachmentTypes: [NSPasteboard.PasteboardType] = [.fileURL, .pdf, .init("com.compuserve.gif"), .png, .init("public.jpeg"), .tiff]
 
         override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
             guard pasteFiles != nil else { return super.readablePasteboardTypes }
@@ -364,6 +364,16 @@ private struct ComposerEditor: NSViewRepresentable {
                 return isEditable && pasteFiles?(board) == true
             }
             return super.readSelection(from: board, type: type)
+        }
+
+        // NSTextView drops a file as its URL text, so pick the drop type the way Paste does.
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            let board = sender.draggingPasteboard
+            if let type = preferredPasteboardType(from: board.types ?? [], restrictedToTypesFrom: readablePasteboardTypes),
+               Self.attachmentTypes.contains(type) {
+                return readSelection(from: board, type: type)
+            }
+            return super.performDragOperation(sender)
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }

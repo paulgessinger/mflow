@@ -980,11 +980,25 @@ final class AttachmentStore {
 
     func pasteFiles(from pasteboard: NSPasteboard, for key: String) -> Bool {
         if let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty {
-            stage(files, for: key); return true
+            // A screenshot thumbnail drops a temporary file that is deleted when the drop ends, so clone files now.
+            let dir = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let sources = files.map { file in
+                let copy = dir.appending(component: file.lastPathComponent)
+                return copyfile(file.path, copy.path, nil, copyfile_flags_t(COPYFILE_CLONE_FORCE)) == 0 ? copy : file
+            }
+            Task {
+                defer { try? FileManager.default.removeItem(at: dir) }
+                do { try await stage(urls: sources, for: key) } catch { message = error.localizedDescription }
+            }
+            return true
         }
         let payload: (Data, String)?
+        // GIF goes before PNG and TIFF so an animated original beats a flattened frame.
         if let data = pasteboard.data(forType: .pdf) { payload = (data, "Pasted document.pdf") }
+        else if let data = pasteboard.data(forType: .init(UTType.gif.identifier)) { payload = (data, "Pasted image.gif") }
         else if let data = pasteboard.data(forType: .png) { payload = (data, "Pasted image.png") }
+        else if let data = pasteboard.data(forType: .init(UTType.jpeg.identifier)) { payload = (data, "Pasted image.jpg") }
         else if let data = pasteboard.data(forType: .tiff) { payload = (data, "Pasted image.tiff") }
         else { payload = nil }
         guard let (data, name) = payload else { return false }

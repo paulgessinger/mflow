@@ -53,6 +53,28 @@ final class AttachmentTests: XCTestCase {
     }
 
     @MainActor
+    func testDroppedFileSurvivesItsSourceBeingDeleted() async throws {
+        let dir = try tempDirectory()
+        let attachments = AttachmentStore(cacheRoot: dir.appending(path: "C"), supportRoot: dir.appending(path: "S"))
+        defer { attachments.configure(client: nil, accountID: nil) }
+        attachments.configure(client: nil, accountID: "user1")
+        let source = dir.appending(path: "Screenshot.png")
+        try Data("pixels".utf8).write(to: source)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.writeObjects([source as NSURL])
+        XCTAssertTrue(attachments.pasteFiles(from: board, for: "channel"))
+        // The screenshot thumbnail deletes its temporary file as soon as the drop ends.
+        try FileManager.default.removeItem(at: source)
+        for _ in 0..<100 where attachments.staged(for: "channel").isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let file = try XCTUnwrap(attachments.staged(for: "channel").first)
+        XCTAssertEqual(file.name, "Screenshot.png")
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("pixels".utf8))
+    }
+
+    @MainActor
     func testExternalFilesReleaseOnReplacementTerminationAndReset() throws {
         let center = NotificationCenter()
         let files = ExternalAttachmentFiles(center: center)
