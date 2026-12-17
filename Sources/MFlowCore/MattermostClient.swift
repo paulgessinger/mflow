@@ -1,8 +1,19 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+#if os(Linux)
+// Foundation on Linux writes every byte twice when an awaited download also has a download delegate.
+// Without one, `byteLimit` only applies once the download is complete.
+typealias DownloadDelegate = URLSessionTaskDelegate
+#else
+typealias DownloadDelegate = URLSessionDownloadDelegate
+#endif
 
 // Authenticated API endpoints return JSON directly. An HTTP redirect (including
 // a redirect to an identity provider) must never forward this session's token.
-final class RefuseRedirects: NSObject, URLSessionDownloadDelegate {
+final class RefuseRedirects: NSObject, DownloadDelegate {
     let onTaskCreated: (@Sendable (URLSessionTask) -> Void)?
 
     let byteLimit: Int?

@@ -1,0 +1,1 @@
+- Add a first native Linux app with channels, direct messages, inline threads, an Inbox, search, notifications, separate windows, a tray icon, mentions, reactions, animated emoji, GIFs, saved messages, favorites, PDF previews, and file uploads.

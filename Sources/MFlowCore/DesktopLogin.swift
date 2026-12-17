@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// One attempt at Mattermost's desktop SSO handoff.
 public actor DesktopLogin {

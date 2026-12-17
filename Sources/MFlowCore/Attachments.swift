@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct MMFile: Codable, Identifiable, Hashable, Sendable {
     public let id: String
@@ -61,6 +64,7 @@ extension MattermostClient {
     }
 
     /// Transfer straight to disk. The caller owns the destination directory.
+    /// Foundation on Linux has no task creation callback, so `onTaskCreated` is never called there.
     public func downloadFile(_ id: String, to destination: URL,
                              onTaskCreated: (@Sendable (URLSessionTask) -> Void)? = nil) async throws {
         try await download(["files", id], to: destination, accept: "*/*", onTaskCreated: onTaskCreated)

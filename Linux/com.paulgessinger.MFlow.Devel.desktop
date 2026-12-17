@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=MFlow
+GenericName=Team Chat
+Comment=A native client for Mattermost
+Exec=mflow
+Icon=com.paulgessinger.MFlow.Devel
+Terminal=false
+Categories=GTK;Network;InstantMessaging;
+Keywords=Mattermost;Chat;Messaging;
+StartupNotify=true
+StartupWMClass=com.paulgessinger.MFlow.Devel

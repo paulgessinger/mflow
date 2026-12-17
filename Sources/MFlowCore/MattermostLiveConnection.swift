@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct MMLiveEvent: Decodable, Sendable {
     public let event: String?
@@ -49,11 +52,17 @@ public struct MMLiveEvent: Decodable, Sendable {
     }
 }
 
+#if os(Linux)
+typealias LiveSocket = CurlWebSocket
+#else
+typealias LiveSocket = URLSessionWebSocketTask
+#endif
+
 public actor MMLiveConnection {
-    private let task: URLSessionWebSocketTask
+    private let task: LiveSocket
     private var sequence = 0
 
-    init(task: URLSessionWebSocketTask) { self.task = task }
+    init(task: LiveSocket) { self.task = task }
 
     public func receive() async throws -> MMLiveEvent {
         while true {
@@ -93,8 +102,14 @@ extension MattermostClient {
         parts.scheme = "wss"
         guard let socketURL = parts.url else { throw MattermostError.invalidServer }
         request.url = socketURL
+        let maximumMessageSize = 4 * 1024 * 1024
+        #if os(Linux)
+        request.timeoutInterval = session.configuration.timeoutIntervalForRequest
+        let task = CurlWebSocket(request: request, maximumMessageSize: maximumMessageSize)
+        #else
         let task = session.webSocketTask(with: request)
-        task.maximumMessageSize = 4 * 1024 * 1024
+        task.maximumMessageSize = maximumMessageSize
+        #endif
         task.resume()
         return MMLiveConnection(task: task)
     }

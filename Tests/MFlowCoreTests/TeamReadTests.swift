@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(os)
 import os
+#endif
 import XCTest
 @testable import MFlowCore
 
@@ -64,6 +69,22 @@ final class TeamReadTests: XCTestCase {
         XCTAssertEqual(finished?.completedThreads, ["alpha", "beta"])
     }
 }
+
+#if !canImport(os)
+/// The lock operations these tests need where Apple's os module is unavailable.
+private final class OSAllocatedUnfairLock<State>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state: State
+
+    init(initialState: State) { state = initialState }
+
+    func withLock<Result>(_ body: (inout State) throws -> Result) rethrows -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(&state)
+    }
+}
+#endif
 
 private final class TeamReadTransport: URLProtocol {
     struct State {
