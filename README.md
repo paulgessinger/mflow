@@ -59,7 +59,9 @@ To change the marketing version, run `just set-version 0.2.0` with your chosen v
 
 `Package.swift` defines the UI-independent Swift 6 `MFlowCore` library, which still supports macOS 14. The XcodeGen spec in `project.yml` defines the app, its tests, helper and Share extension. Edit the spec and run `just generate` to regenerate the project. `just open` opens it in Xcode.
 
-`Config/Version.xcconfig` supplies the version, local build number and bundle ID `com.paulgessinger.MFlow`. Xcode signs the app and its helpers with an Apple Development identity for team `ZHKJ4NHK6F`. The sandboxed app has outgoing network and user-selected file access. It exchanges send requests with its signed helpers through a shared app group. The session token stays in the app’s Keychain entry.
+`Config/Version.xcconfig` supplies the version, local build number, bundle ID `com.paulgessinger.MFlow` and team `ZHKJ4NHK6F`. Xcode signs the app and its helpers with an Apple Development identity for that team. The sandboxed app has outgoing network and user-selected file access. It exchanges send requests with its signed helpers through the app group `<team>.<bundle ID>.shared`.
+
+To build under your own team, create the untracked `Config/Local.xcconfig` with your `DEVELOPMENT_TEAM` and a bundle ID of your own in `APP_BUNDLE_IDENTIFIER`, then run `just generate`. That build is a separate app with its own data, so install it somewhere other than an official copy of MFlow, for example with `just install_dir="$HOME/Applications" install`. The session token stays in the app’s Keychain entry.
 
 ## How sign-in works
 

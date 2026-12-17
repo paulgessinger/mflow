@@ -4,8 +4,8 @@
 <dict>
     <key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
     <array>
-        <string>com.paulgessinger.MFlow-spks</string>
-        <string>com.paulgessinger.MFlow-spki</string>
+        <string>$(APP_BUNDLE_IDENTIFIER)-spks</string>
+        <string>$(APP_BUNDLE_IDENTIFIER)-spki</string>
     </array>
     <key>com.apple.security.app-sandbox</key>
     <true/>
@@ -13,6 +13,6 @@
     <true/>
     <key>com.apple.security.files.user-selected.read-write</key><true/>
     <key>com.apple.security.application-groups</key>
-    <array><string>ZHKJ4NHK6F.com.paulgessinger.MFlow.shared</string></array>
+    <array><string>$(TeamIdentifierPrefix)$(APP_BUNDLE_IDENTIFIER).shared</string></array>
 </dict>
 </plist>

@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Data exchanged between the signed app, its share extension and command-line helper.
 /// The shared container carries files and user-approved send requests, never the session token.
@@ -37,11 +38,19 @@ struct TransferJob: Codable {
 struct TransferReceipt: Codable { let success: Bool; let message: String }
 
 enum TransferMailbox {
-    static let group = "ZHKJ4NHK6F.com.paulgessinger.MFlow.shared"
+    /// The group follows the signing team and bundle ID, so each target reads it from its own entitlements.
+    static let group: String? = {
+        #if os(macOS)
+        guard let task = SecTaskCreateFromSelf(nil) else { return nil }
+        return (SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String])?.first
+        #else
+        return nil
+        #endif
+    }()
 
     static var root: URL {
         get throws {
-            guard let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            guard let group, let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
                 throw TransferFailure("MFlow’s shared container could not be opened.")
             }
             return groupURL.appending(path: "Transfers")

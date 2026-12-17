@@ -50,7 +50,8 @@ test-release:
 
 # Build the signed Release app, quit MFlow if running, and install it.
 install: release
-    if [[ -n "$(lsappinfo find bundleid=com.paulgessinger.MFlow)" ]]; then osascript -e 'tell application id "com.paulgessinger.MFlow" to quit'; fi
+    id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' DerivedData/Build/Products/Release/MFlow.app/Contents/Info.plist); \
+        if [[ -n "$(lsappinfo find bundleid="$id")" ]]; then osascript -e "tell application id \"$id\" to quit"; fi
     mkdir -p {{quote(install_dir / "MFlow.app")}}
     /usr/bin/rsync --archive --extended-attributes --checksum --delete-after DerivedData/Build/Products/Release/MFlow.app/ {{quote(install_dir / "MFlow.app")}}/
     @echo Installed {{quote(install_dir / "MFlow.app")}}

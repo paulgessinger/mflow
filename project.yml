@@ -21,7 +21,6 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    DEVELOPMENT_TEAM: ZHKJ4NHK6F
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
 targets:

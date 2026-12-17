@@ -1,3 +1,7 @@
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 3
 APP_BUNDLE_IDENTIFIER = com.paulgessinger.MFlow
+DEVELOPMENT_TEAM = ZHKJ4NHK6F
+
+// Untracked overrides, such as DEVELOPMENT_TEAM and APP_BUNDLE_IDENTIFIER for a build under your own team.
+#include? "Local.xcconfig"

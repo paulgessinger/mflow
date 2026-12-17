@@ -6,7 +6,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>ZHKJ4NHK6F.com.paulgessinger.MFlow.shared</string>
+		<string>$(TeamIdentifierPrefix)$(APP_BUNDLE_IDENTIFIER).shared</string>
 	</array>
 </dict>
 </plist>
