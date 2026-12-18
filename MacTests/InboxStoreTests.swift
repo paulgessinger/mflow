@@ -147,6 +147,7 @@ final class InboxStoreTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     func testInboxListGroupsItemsByKindAndKeepsStoreOrderInsideAGroup() throws {
         let c = try channel("c")
         func item(_ id: String, _ kind: InboxKind) throws -> InboxItem {
@@ -190,6 +191,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertEqual(InboxConversation.rows(for: inbox.items).map(\.id), [thread.id])
         XCTAssertEqual(inbox.totalUnread, 1)
     }
+    #endif
 
     @MainActor
     private func favoriteStore(host: String, channels: [MMChannel]) async throws -> ChatStore {
@@ -857,6 +859,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertNil(store.lastReadItem)
     }
 
+    #if os(macOS)
     func testQuickLookAlwaysUsesTheFocusedConversation() {
         let a = MMFile(id: "a", name: "a.pdf", size: 10, mimeType: "application/pdf", fileExtension: "pdf")
         let b = MMFile(id: "b", name: "b.pdf", size: 20, mimeType: "application/pdf", fileExtension: "pdf")
@@ -865,6 +868,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertEqual(InboxSelection.previewFile(in: [a, b], hovered: nil, selected: "previous")?.id, "a")
         XCTAssertNil(InboxSelection.previewFile(in: [], hovered: "a", selected: "b"))
     }
+    #endif
 
     @MainActor
     func testManualUnreadUsesMessageThreadAndExistingChannelBoundaries() async throws {
@@ -1036,6 +1040,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertEqual(store.skimChannels.map(\.id), ["skim"])
     }
 
+    #if os(macOS)
     func testWindowHistoryPreservesThreadAndFileScopeAcrossBackAndForward() {
         let inbox = WorkspacePlace(route: .inbox)
         let channel = WorkspacePlace(route: .channel("a"))
@@ -1054,6 +1059,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertEqual(history.back(), inbox)
         XCTAssertNil(history.back())
     }
+    #endif
 
     @MainActor
     func testLiveRefreshTriageOfflineSnapshotAndPartialFailure() async throws {
@@ -1077,6 +1083,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.id), ["direct", "following"])
         XCTAssertEqual(store.totalUnread, 3)
         XCTAssertEqual(store.skimChannels.map(\.id), ["skim"])
+        #if os(macOS)
         var primary = InboxSelection(focusedID: "direct")
         let secondary = InboxSelection(focusedID: "following", filter: .following)
         XCTAssertEqual(secondary.filtered(store.items).map(\.id), ["following"])
@@ -1084,6 +1091,7 @@ final class InboxStoreTests: XCTestCase {
         primary.reconcile(previous: ["direct", "following"], current: ["following"])
         XCTAssertEqual(primary.focusedID, "following")
         XCTAssertNil(primary.filter)
+        #endif
         store.settings.directFirst = false
         XCTAssertEqual(store.items.map(\.id), ["following", "direct"])
 
@@ -1146,6 +1154,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertTrue(store.memberships.isEmpty)
     }
 
+    #if os(macOS)
     @MainActor
     func testInlineReplyKeepsItsRowWhileRestoringUnread() throws {
         let incoming: MMPost = try PresentationFixture.decode(PresentationFixture.post("first", "alex", "Hello", 0))
@@ -1170,6 +1179,7 @@ final class InboxStoreTests: XCTestCase {
             XCTAssertEqual(confirmed.rows(in: item.transcript(), expanded: []).map(\.id), ids)
         }
     }
+    #endif
 
     @MainActor
     func testInboxReplyRestoresReadBoundaryAndCanTargetAThread() async throws {
@@ -1227,6 +1237,7 @@ final class InboxStoreTests: XCTestCase {
         XCTAssertEqual(store.items.first { $0.id == mention.id }?.transcript(), mention.posts + [newThreadReply])
     }
 
+    #if os(macOS)
     @MainActor
     func testCaughtUpInboxStaysVisibleDuringRefresh() async throws {
         let host = UUID().uuidString.lowercased() + ".invalid"
@@ -1253,6 +1264,7 @@ final class InboxStoreTests: XCTestCase {
         await refresh
         XCTAssertEqual(view.displayState, .feed)
     }
+    #endif
 
     @MainActor
     func testColdInboxShowsCompletedConversationWhileAnotherIsLoading() async throws {

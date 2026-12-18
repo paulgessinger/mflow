@@ -12,6 +12,28 @@ generate:
 open: generate
     open MFlow.xcodeproj
 
+# Build the iOS app and run it in the Simulator on the newest iOS that has this device.
+ios device="iPhone 18 Pro": generate
+    #!/usr/bin/env bash
+    set -euo pipefail
+    udid=$(xcrun simctl list devices available -j | python3 -c '
+    import json, re, sys
+    name = sys.argv[1]
+    found = [(tuple(map(int, re.findall(r"\d+", runtime.split("iOS-")[1])[:2])), device["udid"])
+             for runtime, devices in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime
+             for device in devices if device["name"] == name]
+    if not found:
+        sys.exit(f"No available simulator named {name!r}. See xcrun simctl list devices available.")
+    print(max(found)[1])' {{quote(device)}})
+    xcodebuild -project MFlow.xcodeproj -scheme MFlowiOS -configuration Debug -destination "id=$udid" \
+        -derivedDataPath DerivedData -quiet build
+    # Xcode 27 replaces Simulator with DeviceHub.
+    open -b com.apple.iphonesimulator --args -CurrentDeviceUDID "$udid" 2> /dev/null || open -b com.apple.dt.Devices
+    xcrun simctl bootstatus "$udid" -b > /dev/null
+    xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/MFlow.app
+    xcrun simctl launch --terminate-running-process "$udid" \
+        "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' DerivedData/Build/Products/Debug-iphonesimulator/MFlow.app/Info.plist)"
+
 release products_dir="DerivedData/Build/Products/Release": generate
     xcodebuild -project MFlow.xcodeproj -scheme MFlow -configuration Release -destination 'generic/platform=macOS' -derivedDataPath DerivedData CONFIGURATION_BUILD_DIR={{quote(absolute_path(products_dir))}} build | xcbeautify
 
@@ -66,9 +88,17 @@ install-cli:
     if [[ -L "$destination" && "$(readlink "$destination")" == "$helper" ]]; then exit 0; fi
     ln -s "$helper" "$destination"
 
-test: generate test-release
+test: test-release test-mac test-ios
+
+# Run the core API tests and the app-hosted Mac tests.
+test-mac: generate
     swift test
     xcodebuild -project MFlow.xcodeproj -scheme MFlow -configuration Debug -destination 'platform=macOS' test | xcbeautify
+
+# Run the app-hosted iOS tests in the Simulator on the newest iOS that has this device.
+test-ios device="iPhone 18 Pro": generate
+    xcodebuild -project MFlow.xcodeproj -scheme MFlowiOS -configuration Debug \
+        -destination {{quote("platform=iOS Simulator,OS=latest,name=" + device)}} test | xcbeautify
 
 # Measure first displayed frames for synthetic switches on an unlocked Mac.
 benchmark-transcript: (_benchmark "TranscriptBenchmarkTests")

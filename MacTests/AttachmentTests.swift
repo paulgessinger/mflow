@@ -86,43 +86,11 @@ final class AttachmentTests: XCTestCase {
         return dir
     }
 
-    /// Distinct corner colors make rotation, crop origin and vertical orientation independently observable.
-    static func pdf(at url: URL, pages: Int = 1, rotation: Int = 0) throws {
-        let commands = """
-        0 1 0 rg 0 0 400 300 re f
-        1 0 0 rg 50 50 120 60 re f
-        0 0 1 rg 170 50 120 60 re f
-        1 1 0 rg 50 110 120 60 re f
-        0 1 1 rg 170 110 120 60 re f
-        BT /F1 9 Tf 0 0 0 rg 95 125 Td (beam residual) Tj ET
-        """
-        var objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Count \(pages) /Kids [\((0..<pages).map { "\(5 + $0) 0 R" }.joined(separator: " "))] >>",
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-            "<< /Length \(commands.utf8.count) >>\nstream\n\(commands)\nendstream"
-        ]
-        for _ in 0..<pages {
-            objects.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /CropBox [50 50 290 170] /Rotate \(rotation) /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>")
-        }
-        var bytes = Data("%PDF-1.4\n".utf8)
-        var offsets = [0]
-        for (index, object) in objects.enumerated() {
-            offsets.append(bytes.count)
-            bytes.append(Data("\(index + 1) 0 obj\n\(object)\nendobj\n".utf8))
-        }
-        let start = bytes.count
-        bytes.append(Data("xref\n0 \(objects.count + 1)\n0000000000 65535 f \n".utf8))
-        for offset in offsets.dropFirst() { bytes.append(Data(String(format: "%010d 00000 n \n", offset).utf8)) }
-        bytes.append(Data("trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(start)\n%%EOF\n".utf8))
-        try bytes.write(to: url)
-    }
-
     func testCroppedPlotAtRetinaResolutionAndQuarterTurn() async throws {
         let dir = try tempDirectory()
         for rotation in [0, 90] {
             let url = dir.appending(component: "plot-\(rotation).pdf")
-            try Self.pdf(at: url, rotation: rotation)
+            try TestPDF.write(to: url, rotation: rotation)
             let info = await AttachmentRenderer.shared.inspect(url, pdf: true)
             XCTAssertEqual(info.pageCount, 1)
             XCTAssertTrue(info.isPlot)
@@ -173,7 +141,7 @@ final class AttachmentTests: XCTestCase {
     func testMultiPageStripLocalTextAndDamagedFallback() async throws {
         let dir = try tempDirectory()
         let url = dir.appending(path: "slides.pdf")
-        try Self.pdf(at: url, pages: 7)
+        try TestPDF.write(to: url, pages: 7)
         let info = await AttachmentRenderer.shared.inspect(url, pdf: true)
         XCTAssertEqual(info.pageCount, 7)
         XCTAssertFalse(info.isPlot)
@@ -198,7 +166,7 @@ final class AttachmentTests: XCTestCase {
         let store = AttachmentStore(cacheRoot: dir.appending(path: "C"), supportRoot: dir.appending(path: "S"))
         store.useWorkspaceDisk(disk)
         let source = dir.appending(path: "A plot.pdf")
-        try Self.pdf(at: source)
+        try TestPDF.write(to: source)
         let file = MMFile(id: "plot1", name: "A plot.pdf", size: 1000, mimeType: "application/pdf", fileExtension: "pdf")
         store.configure(client: nil, accountID: "user1")
         try await store.importLocal(source, as: file)
@@ -351,7 +319,7 @@ final class AttachmentTests: XCTestCase {
         attachments.configure(client: nil, accountID: "user")
         let file = MMFile(id: "plot", name: "plot.pdf", size: 1000, mimeType: "application/pdf", fileExtension: "pdf")
         let source = dir.appending(component: file.name)
-        try Self.pdf(at: source)
+        try TestPDF.write(to: source)
         try await attachments.importLocal(source, as: file)
         let state = AttachmentWindowState()
         let owner = UUID()
@@ -414,7 +382,7 @@ final class AttachmentTests: XCTestCase {
 
     func testSystemQuickLookGeneratesPDFAttachmentPreview() async throws {
         let source = try tempDirectory().appending(path: "Native plot.pdf")
-        try Self.pdf(at: source)
+        try TestPDF.write(to: source)
         let request = QLThumbnailGenerator.Request(fileAt: source, size: CGSize(width: 320, height: 320),
                                                    scale: 2, representationTypes: .thumbnail)
         let preview = try await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
@@ -439,7 +407,7 @@ final class AttachmentTests: XCTestCase {
         var files = ["first", "second", "third"].map { MMFile(id: $0, name: $0 + ".pdf", size: 1000, mimeType: "application/pdf", fileExtension: "pdf") }
         for file in files {
             let src = dir.appending(component: file.name)
-            try Self.pdf(at: src)
+            try TestPDF.write(to: src)
             try await store.importLocal(src, as: file)
         }
         let uncached = MMFile(id: "remote", name: "remote.pdf", size: 5000, mimeType: "application/pdf", fileExtension: "pdf")

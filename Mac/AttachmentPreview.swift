@@ -3,11 +3,6 @@ import MFlowCore
 import Quartz
 import SwiftUI
 
-extension EnvironmentValues {
-    @Entry var attachmentWindow: AttachmentWindowState? = nil
-    @Entry var attachmentSpaceOwner: UUID? = nil
-}
-
 struct PinnedPlot: View {
     let image: CGImage
     let name: String

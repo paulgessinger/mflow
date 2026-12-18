@@ -1,10 +1,19 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import MFlowCore
 import SwiftMath
 import SwiftUI
 
 @MainActor
 enum MessageInline {
+    #if os(macOS)
+    nonisolated static let bodySize = NSFont.systemFontSize
+    #else
+    nonisolated static let bodySize = UIFont.labelFontSize
+    #endif
     // Consume escapes, code spans and link destinations before looking for math.
     // The closing dollar rules keep pairs of prices such as "$5 and $10" literal.
     private static let tokens = try! NSRegularExpression(pattern: #"""
@@ -63,7 +72,9 @@ enum MessageInline {
 
     static func clearCache() {
         prepared.removeAllObjects()
+        #if os(macOS)
         NativeMessageCell.clearCache()
+        #endif
     }
 
     static let largeEmojiSize: CGFloat = 32
@@ -95,7 +106,7 @@ enum MessageInline {
         source.contains(":") && shortcodes.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) != nil
     }
 
-    static func text(_ source: String, size: CGFloat = NSFont.systemFontSize, emoji: EmojiStore? = nil) -> Text {
+    static func text(_ source: String, size: CGFloat = bodySize, emoji: EmojiStore? = nil) -> Text {
         render(source, size: size, emoji: emoji).text
     }
 
@@ -143,7 +154,11 @@ enum MessageInline {
             let (_, image, layout) = math.asImage()
             var equation = Text(verbatim: formula.source)
             if let image, let layout, image.size.width > 0, image.size.height > 0 {
+                #if os(macOS)
                 let glyph = Image(nsImage: image).renderingMode(.template)
+                #else
+                let glyph = Image(uiImage: image).renderingMode(.template)
+                #endif
                 equation = Text(glyph).baselineOffset(-layout.descent).accessibilityLabel(formula.latex)
             }
             pieces.append(.literal(equation))
@@ -254,7 +269,7 @@ private struct MessageLink: TextAttribute { let url: URL }
 
 struct MessageText: View {
     let source: String
-    var size = NSFont.systemFontSize
+    var size = MessageInline.bodySize
     @Environment(EmojiStore.self) private var emoji: EmojiStore?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
@@ -266,7 +281,10 @@ struct MessageText: View {
         let text = rendered.text
         let linked = Group {
             if rendered.hasLinks {
-                text.modifier(LinkPointer())
+                text
+                #if os(macOS)
+                    .modifier(LinkPointer())
+                #endif
                     .environment(\.openURL, OpenURLAction { url in
                         if !teamID.isEmpty, MessageReference(url: url) != nil {
                             openURL(url.appending(queryItems: [.init(name: "team", value: teamID)]))
@@ -313,13 +331,18 @@ struct CopyLinkButton: View {
         Button("Copy Link", systemImage: "link") { Self.copy(url) }
     }
 
+    #if os(macOS)
     static func copy(_ url: URL, to pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
         pasteboard.setString(url.absoluteString, forType: .string)
         pasteboard.setString(url.absoluteString, forType: .URL)
     }
+    #else
+    static func copy(_ url: URL) { UIPasteboard.general.url = url }
+    #endif
 }
 
+#if os(macOS)
 final class CopyLinkMenuItem: NSMenuItem {
     init(url: URL) {
         super.init(title: String(localized: "Copy Link"), action: #selector(copyLink), keyEquivalent: "")
@@ -585,3 +608,4 @@ final class MessageLinkTrackingView: NSView {
         }
     }
 }
+#endif

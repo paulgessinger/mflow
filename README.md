@@ -14,6 +14,7 @@ Development uses Xcode 27.2, XcodeGen, just and xcbeautify. From the project dir
 
 ```sh
 just open        # Open the project in Xcode, then press ⌘R to run MFlow
+just ios         # Run the work-in-progress iOS app in the Simulator (default device: iPhone 18 Pro)
 just release     # Build the signed Release app in DerivedData/Build/Products/Release/
 just install     # Install the Release app in /Applications
 ```
@@ -73,7 +74,7 @@ The implementation follows the server and web client shipped with the correspond
 
 ## Verification
 
-Run `just test` for the core API tests and the signed app-hosted tests. The suites use isolated conversations and generated PDFs. For an authenticated end-to-end check, sign in to your server, send a single-page plot and a slide deck to your self-DM, and reply from the web client while MFlow is open.
+Run `just test` for the core API tests and the signed app-hosted tests on the Mac and in the iOS Simulator, or `just test-mac` or `just test-ios` for one platform. The suites use isolated conversations and generated PDFs. For an authenticated end-to-end check, sign in to your server, send a single-page plot and a slide deck to your self-DM, and reply from the web client while MFlow is open.
 
 ## Existing clients
 

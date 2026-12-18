@@ -1,5 +1,26 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import MFlowCore
+
+#if os(iOS)
+/// A Cancel-or-act alert over whatever is on screen, for store code with no view to attach it to.
+@MainActor enum Confirmation {
+    static func ask(_ title: String, message: String, action: String) async -> Bool {
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        guard var top = window?.rootViewController else { return false }
+        while let presented = top.presentedViewController { top = presented }
+        return await withCheckedContinuation { done in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: action, style: .default) { _ in done.resume(returning: true) })
+            top.present(alert, animated: true)
+        }
+    }
+}
+#endif
 
 struct BroadcastCancelled: LocalizedError {
     var errorDescription: String? { "Channel mention cancelled." }
@@ -52,13 +73,18 @@ struct BroadcastWarning {
         return "\(mention) may notify \(audience) in this channel. The channel has \(size)\(spread)."
     }
 
-    @MainActor static func present(_ warning: BroadcastWarning, in channel: MMChannel) -> Bool {
+    @MainActor static func present(_ warning: BroadcastWarning, in channel: MMChannel) async -> Bool {
+        let title = "Send \(warning.mention) to \(channel.workspaceTitle)?"
+        #if os(iOS)
+        return await Confirmation.ask(title, message: warning.message, action: "Send")
+        #else
         let alert = NSAlert()
-        alert.messageText = "Send \(warning.mention) to \(channel.workspaceTitle)?"
+        alert.messageText = title
         alert.informativeText = warning.message
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
         alert.addButton(withTitle: "Send").keyEquivalent = ""
         return alert.runModal() == .alertSecondButtonReturn
+        #endif
     }
 }
 
@@ -71,6 +97,6 @@ extension ChatStore {
         try Task.checkCancellation()
         guard self.client === client else { throw CancellationError() }
         guard let warning else { return }
-        guard presentBroadcastWarning(warning, channel) else { throw BroadcastCancelled() }
+        guard await presentBroadcastWarning(warning, channel) else { throw BroadcastCancelled() }
     }
 }

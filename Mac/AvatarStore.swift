@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import ImageIO
 import MFlowCore
 import SwiftUI
@@ -102,6 +106,7 @@ struct WorkspaceAvatar: View {
     var user: String? = nil
     @Environment(AvatarStore.self) private var avatars: AvatarStore?
 
+    #if os(macOS)
     @Environment(\.profileStore) private var profileStore
 
     var body: some View {
@@ -113,6 +118,9 @@ struct WorkspaceAvatar: View {
             }
         }
     }
+    #else
+    var body: some View { picture }
+    #endif
 
     @ViewBuilder private var picture: some View {
         if let user, let image = avatars?.userImage(user) {

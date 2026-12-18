@@ -85,3 +85,75 @@ final class SidebarRowsCache {
         return rows
     }
 }
+
+/// The row uses the same activity for its weight, badges, tooltip, and VoiceOver value.
+struct SidebarChannelActivity: Equatable {
+    let messages: Int
+    let mentions: Int
+    let threadReplies: Int
+    let markedUnread: Bool
+    var showsMentionBadge: Bool { mentions > 0 }
+    var countBadge: UnreadBadge.Kind? {
+        guard messages > mentions else { return nil }
+        return messages == threadReplies ? .reply : .message
+    }
+    var emphasized: Bool { messages > 0 }
+    var hasActivity: Bool { emphasized || mentions > 0 }
+
+    init(unread: Int, mentions: Int, threadReplies: Int, markedUnread: Bool, level: FollowLevel, isDM: Bool) {
+        let muted = !isDM && level == .muted
+        let quiet = !isDM && level == .quiet
+        self.mentions = muted || isDM ? 0 : mentions
+        self.threadReplies = muted || quiet ? 0 : threadReplies
+        let total = muted || quiet ? 0 : max(unread, threadReplies, mentions)
+        messages = max(markedUnread ? 1 : 0, total)
+        self.markedUnread = markedUnread
+    }
+
+    @MainActor init(channel: MMChannel, inbox: InboxStore) {
+        let counts = inbox.sidebarUnread(in: channel)
+        self.init(unread: counts.total, mentions: counts.mentions, threadReplies: counts.replies,
+                  markedUnread: inbox.snapshot.keptUnread?.contains(channel.id) == true,
+                  level: inbox.sidebarLevel(for: channel), isDM: channel.isDM)
+    }
+
+    var description: Text? {
+        var parts = [Text]()
+        if messages > threadReplies { parts.append(Text("^[\(messages) unread message](inflect: true)")) }
+        if threadReplies > 0 {
+            parts.append(messages == threadReplies ? Text("^[\(threadReplies) unread thread reply](inflect: true)")
+                         : Text("including ^[\(threadReplies) thread reply](inflect: true)"))
+        }
+        if mentions > 0 { parts.append(Text("^[\(mentions) unread mention](inflect: true)")) }
+        guard let first = parts.first else { return nil }
+        return parts.dropFirst().reduce(first) { Text("\($0) · \($1)") }
+    }
+}
+
+extension ChatStore {
+    /// Channels with nothing new, folded away unless one of them is open.
+    func isQuiet(_ channel: MMChannel) -> Bool {
+        navigation != .channel(channel.id) && !SidebarChannelActivity(channel: channel, inbox: inbox).hasActivity
+    }
+
+    /// The six most recent direct messages, plus any that are unread or open.
+    func recentDirect(_ direct: [MMChannel]) -> [MMChannel] {
+        direct.enumerated().filter { index, channel in index < 6 || !isQuiet(channel) }.map(\.element)
+    }
+}
+
+/// A sidebar section's sort order and position, for its actions menu.
+struct SidebarSectionControls: View {
+    @Binding var layout: SidebarPreferences
+    let group: SidebarGroup
+
+    var body: some View {
+        Picker("Sort by", selection: Binding(get: { layout.sort(for: group) }, set: { layout.sorting[group] = $0 })) {
+            ForEach(SidebarSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        if let index = layout.groups.firstIndex(of: group) {
+            Button("Move Section Up") { layout.groups.swapAt(index, index - 1) }.disabled(index == 0)
+            Button("Move Section Down") { layout.groups.swapAt(index, index + 1) }.disabled(index + 1 == layout.groups.count)
+        }
+    }
+}

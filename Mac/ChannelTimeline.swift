@@ -183,3 +183,31 @@ extension ChannelTimelineRow {
         return rows[(retained ?? start)...]
     }
 }
+
+/// What the channel timeline shows of a thread: who replied, how much, and the latest line.
+struct ThreadSummary: Equatable {
+    let root: MMPost
+    let count: Int
+    let unread: Int
+    let participants: [String]
+    let latest: MMPost?
+
+    /// The collapsed timeline and channel read markers use only top-level posts.
+    static func roots(in posts: [MMPost]) -> [MMPost] { posts.filter { $0.rootID.isEmpty } }
+
+    static func summaries(in posts: [MMPost], unread: (String) -> Int) -> [String: ThreadSummary] {
+        let replies = Dictionary(grouping: posts.filter { !$0.rootID.isEmpty }, by: \.rootID)
+        var result: [String: ThreadSummary] = [:]
+        for root in posts where root.rootID.isEmpty {
+            let loaded = replies[root.id] ?? []
+            let unreadCount = unread(root.id)
+            let count = max(root.replyCount, loaded.count, unreadCount)
+            guard count > 0 else { continue }
+            var people: [String] = []
+            for reply in loaded.reversed() where !people.contains(reply.userID) { people.append(reply.userID) }
+            result[root.id] = ThreadSummary(root: root, count: count, unread: unreadCount, participants: Array(people.prefix(3).reversed()),
+                                            latest: loaded.last)
+        }
+        return result
+    }
+}

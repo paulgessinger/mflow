@@ -1,5 +1,8 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
+import ImageIO
 import os
 import SwiftUI
 import XCTest
@@ -21,7 +24,7 @@ final class AttachmentTransferPolicyTests: XCTestCase {
         let root = URL.temporaryDirectory.appending(component: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let pdf = root.appending(component: "source.pdf")
-        try AttachmentTests.pdf(at: pdf)
+        try TestPDF.write(to: pdf)
         let server = PreviewProtocol.Server(pdf: try Data(contentsOf: pdf), holdOriginal: holdOriginal)
         let host = UUID().uuidString.lowercased() + ".invalid"
         PreviewProtocol.servers.withLock { $0[host] = server }
@@ -106,7 +109,7 @@ final class AttachmentTransferPolicyTests: XCTestCase {
         let fixture = try fixture()
         await fixture.store.prepare(fixture.pdf)
         let preview = try XCTUnwrap(fixture.store.thumbnailURLs[fixture.pdf.id])
-        XCTAssertNotNil(NSImage(contentsOf: preview))
+        XCTAssertNotNil(CGImageSourceCreateWithURL(preview as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
         XCTAssertEqual(fixture.store.info(for: fixture.pdf)?.isPlot, true)
         XCTAssertNil(fixture.store.localFiles[fixture.pdf.id])
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "cache/me/figure/Detector.pdf").path))
@@ -114,6 +117,7 @@ final class AttachmentTransferPolicyTests: XCTestCase {
         XCTAssertEqual(fixture.network.requests.withLock { $0.filter { $0 == "/api/v4/files/figure" }.count }, 1)
     }
 
+    #if os(macOS)
     func testInlineImageReservesSpaceBeforeLoadingItsPreview() async throws {
         let fixture = try fixture()
         func height(of file: MMFile) -> CGFloat {
@@ -215,12 +219,13 @@ final class AttachmentTransferPolicyTests: XCTestCase {
         try await waitForThumbnail(fixture.pdf)
         XCTAssertNil(fixture.store.localFiles[fixture.pdf.id])
     }
+    #endif
 
     func testVisibleImageUsesOnlyServerThumbnail() async throws {
         let fixture = try fixture()
         await fixture.store.prepare(fixture.image)
         let preview = try XCTUnwrap(fixture.store.thumbnailURLs[fixture.image.id])
-        XCTAssertNotNil(NSImage(contentsOf: preview))
+        XCTAssertNotNil(CGImageSourceCreateWithURL(preview as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
         XCTAssertNil(fixture.store.localFiles[fixture.image.id])
         XCTAssertEqual(fixture.network.requests.withLock { $0 }, ["/api/v4/files/image/thumbnail"])
     }
@@ -280,7 +285,7 @@ final class AttachmentTransferPolicyTests: XCTestCase {
             let lease = await fixture.store.acquireVisibleThumbnail(fixture.image, allowOriginal: true, preferPreview: true)
             let preview = try XCTUnwrap(lease)
             XCTAssertNotEqual(preview.url, icon)
-            XCTAssertNotNil(NSImage(contentsOf: preview.url))
+            XCTAssertNotNil(CGImageSourceCreateWithURL(preview.url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
             preview.release()
         }
         XCTAssertEqual(fixture.network.requests.withLock { $0 }, ["/api/v4/files/image/thumbnail", "/api/v4/files/image/preview"])

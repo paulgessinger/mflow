@@ -570,6 +570,7 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertNil(store.unsentSummary)
     }
 
+    #if os(macOS)
     @MainActor
     func testSignOutPromptProtectsDraftsWithoutAWorkspaceWindow() async throws {
         let store = ChatStore()
@@ -596,6 +597,7 @@ final class ChatStoreTests: XCTestCase {
         }
         XCTAssertNil(store.user)
     }
+    #endif
 
     @MainActor
     func testSameUserOnDifferentServersHasSeparateDraftsAndTransferIdentity() async throws {
@@ -647,6 +649,8 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertFalse(target.matches("c10"))
     }
 
+    // iOS has no share extension, so it has no shared container.
+    #if os(macOS)
     func testShareGroupRetainsOriginalFilenameAndReturnsDeliveryReceipt() throws {
         // A unique sibling keeps these test jobs outside the running app’s intake directory.
         let scratch = try TransferMailbox.root.deletingLastPathComponent().appending(path: "MFlowTest-" + UUID().uuidString)
@@ -673,6 +677,7 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: request.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
     }
+    #endif
 
     private func group(_ id: String, time: Int) -> [String: Any] {
         ["id": id, "team_id": "", "name": id, "display_name": id, "type": "G", "last_post_at": time]
@@ -917,8 +922,10 @@ extension ChatStoreTests {
         XCTAssertTrue(MessageInline.gifURLs(in: wrapped.replacingOccurrences(of: "media3.giphy.com", with: "evil.invalid")).isEmpty)
         XCTAssertTrue(MessageInline.gifURLs(in: wrapped.replacingOccurrences(of: "https%3A", with: "http%3A")).isEmpty)
         XCTAssertTrue(MessageInline.gifURLs(in: wrapped.replacingOccurrences(of: "/image?", with: "/other?")).isEmpty)
+        #if os(macOS)
         let post = MMPost(pendingID: "gif", channelID: "chat", userID: "alex", message: wrapped, rootID: nil, createdAt: .now)
         XCTAssertFalse(NativeMessageCell.supports(post))
+        #endif
     }
 
     @MainActor
@@ -933,8 +940,10 @@ extension ChatStoreTests {
         XCTAssertTrue(MessageInline.gifURLs(in: "`\(url)`").isEmpty)
         XCTAssertTrue(MessageInline.gifURLs(in: "https://media.tenor.com.evil.invalid/birds.gif").isEmpty)
         XCTAssertTrue(MessageInline.gifURLs(in: "http://media.tenor.com/birds.gif").isEmpty)
+        #if os(macOS)
         let post = MMPost(pendingID: "gif", channelID: "chat", userID: "alex", message: markdown, rootID: nil, createdAt: .now)
         XCTAssertFalse(NativeMessageCell.supports(post))
+        #endif
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [InlineGIFFixture.self]
         // NSCache can evict the artwork between loads under memory pressure.
@@ -946,6 +955,7 @@ extension ChatStoreTests {
         XCTAssertTrue(artwork === cached)
     }
 
+    #if os(macOS)
     @MainActor
     func testCustomStatusAndExpiration() throws {
         func person(_ raw: String) throws -> MMUser {
@@ -959,8 +969,10 @@ extension ChatStoreTests {
         XCTAssertNil(try person("malformed").customStatus)
         XCTAssertEqual(try person(#"{"text":"Working","expires_at":"0001-01-01T00:00:00Z"}"#).customStatus?.text, "Working")
     }
+    #endif
 }
 
+#if os(macOS)
 extension ChatStoreTests {
     @MainActor
     func testAccountStatusChanges() async throws {
@@ -1028,3 +1040,4 @@ extension ChatStoreTests {
         XCTAssertNil(preset.status().expiresAt)
     }
 }
+#endif

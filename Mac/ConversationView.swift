@@ -2,18 +2,6 @@ import Accessibility
 import MFlowCore
 import SwiftUI
 
-enum JumpRoute: Codable, Hashable {
-    case inbox, threads, files, drafts, saved
-    case channel(String)
-    case message(channelID: String, postID: String)
-    case thread(channelID: String, rootID: String, replyID: String? = nil)
-    case file(channelID: String, postID: String, fileID: String)
-
-    static func thread(containing post: MMPost) -> Self {
-        .thread(channelID: post.channelID, rootID: post.rootID.isEmpty ? post.id : post.rootID)
-    }
-}
-
 enum OpenLocation { case current, window, beside }
 
 struct WorkspacePlace: Equatable {
@@ -170,50 +158,6 @@ struct MarkConversationReadButton: View {
                 if case .failure(let error) = result, !(error is CancellationError) { store.showError(error) }
             }
         }.disabled(store.isOffline)
-    }
-}
-
-/// The row uses the same activity for its weight, badges, tooltip, and VoiceOver value.
-struct SidebarChannelActivity: Equatable {
-    let messages: Int
-    let mentions: Int
-    let threadReplies: Int
-    let markedUnread: Bool
-    var showsMentionBadge: Bool { mentions > 0 }
-    var countBadge: UnreadBadge.Kind? {
-        guard messages > mentions else { return nil }
-        return messages == threadReplies ? .reply : .message
-    }
-    var emphasized: Bool { messages > 0 }
-    var hasActivity: Bool { emphasized || mentions > 0 }
-
-    init(unread: Int, mentions: Int, threadReplies: Int, markedUnread: Bool, level: FollowLevel, isDM: Bool) {
-        let muted = !isDM && level == .muted
-        let quiet = !isDM && level == .quiet
-        self.mentions = muted || isDM ? 0 : mentions
-        self.threadReplies = muted || quiet ? 0 : threadReplies
-        let total = muted || quiet ? 0 : max(unread, threadReplies, mentions)
-        messages = max(markedUnread ? 1 : 0, total)
-        self.markedUnread = markedUnread
-    }
-
-    @MainActor init(channel: MMChannel, inbox: InboxStore) {
-        let counts = inbox.sidebarUnread(in: channel)
-        self.init(unread: counts.total, mentions: counts.mentions, threadReplies: counts.replies,
-                  markedUnread: inbox.snapshot.keptUnread?.contains(channel.id) == true,
-                  level: inbox.sidebarLevel(for: channel), isDM: channel.isDM)
-    }
-
-    var description: Text? {
-        var parts = [Text]()
-        if messages > threadReplies { parts.append(Text("^[\(messages) unread message](inflect: true)")) }
-        if threadReplies > 0 {
-            parts.append(messages == threadReplies ? Text("^[\(threadReplies) unread thread reply](inflect: true)")
-                         : Text("including ^[\(threadReplies) thread reply](inflect: true)"))
-        }
-        if mentions > 0 { parts.append(Text("^[\(mentions) unread mention](inflect: true)")) }
-        guard let first = parts.first else { return nil }
-        return parts.dropFirst().reduce(first) { Text("\($0) · \($1)") }
     }
 }
 
@@ -588,7 +532,7 @@ struct ConversationView: View {
 
     private func sidebarGroup(_ group: SidebarGroup, channels: [MMChannel], team: WorkspaceTeam?) -> some View {
         let teams = team == nil ? Dictionary(uniqueKeysWithValues: store.workspaceTeams.map { ($0.id, $0) }) : [:]
-        let quiet = group == .channels ? Set(channels.filter(isQuiet).map(\.id)) : []
+        let quiet = group == .channels ? Set(channels.filter(store.isQuiet).map(\.id)) : []
         let visible = group == .direct ? visibleDirect(channels) : channels.filter { showQuiet || !quiet.contains($0.id) }
         return Section {
             ForEach(visible) { channel in
@@ -608,13 +552,7 @@ struct ConversationView: View {
                 Text(group.rawValue)
                 Spacer()
                 Menu {
-                    Picker("Sort by", selection: Binding(get: { layout.sort(for: group) }, set: { layout.sorting[group] = $0 })) {
-                        ForEach(SidebarSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    if let index = layout.groups.firstIndex(of: group) {
-                        Button("Move Section Up") { layout.groups.swapAt(index, index - 1) }.disabled(index == 0)
-                        Button("Move Section Down") { layout.groups.swapAt(index, index + 1) }.disabled(index + 1 == layout.groups.count)
-                    }
+                    SidebarSectionControls(layout: Binding(get: { layout }, set: { layout = $0 }), group: group)
                     if group == .channels {
                         Divider()
                         Button("Mark All as Read…", systemImage: "envelope.open") {
@@ -629,14 +567,7 @@ struct ConversationView: View {
     }
 
     private func visibleDirect(_ direct: [MMChannel]) -> [MMChannel] {
-        if showAllDirect { return direct }
-        return direct.enumerated().filter { index, channel in
-            index < 6 || store.navigation == .channel(channel.id) || SidebarChannelActivity(channel: channel, inbox: store.inbox).hasActivity
-        }.map(\.element)
-    }
-    /// Channels with nothing new, folded away unless one of them is open.
-    private func isQuiet(_ channel: MMChannel) -> Bool {
-        store.navigation != .channel(channel.id) && !SidebarChannelActivity(channel: channel, inbox: store.inbox).hasActivity
+        showAllDirect ? direct : store.recentDirect(direct)
     }
     private func disclosure(_ title: LocalizedStringKey, open: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -875,12 +806,6 @@ private struct ReadConfirmation: View {
             } catch { if self.client === client { showError(error) } }
         }
     }
-}
-
-extension MMChannel {
-    var isDM: Bool { type == "D" || type == "G" }
-    var workspaceTitle: String { displayName.isEmpty ? name : displayName }
-    var channelSymbol: String { isDM ? "person.2" : (type == "P" ? "lock" : "number") }
 }
 
 extension MMPresence {

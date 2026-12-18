@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CoreSpotlight
 import MFlowCore
 import Observation
@@ -26,8 +30,10 @@ struct StagedAttachment: Codable, Hashable, Identifiable, Sendable {
 /// Selection and preview navigation belong to the originating window, including detached threads.
 @MainActor @Observable
 final class AttachmentWindowState {
+    #if os(macOS)
     let previewSources = NSHashTable<AttachmentSourceView>.weakObjects()
     weak var window: NSWindow?
+    #endif
     var selectedID: String?
     var hoveredID: String?
     var selectedFiles: [MMFile] = []
@@ -68,6 +74,12 @@ final class AttachmentWindowState {
 
 }
 
+extension EnvironmentValues {
+    @Entry var attachmentWindow: AttachmentWindowState? = nil
+    @Entry var attachmentSpaceOwner: UUID? = nil
+}
+
+#if os(macOS)
 /// Keep one lease per application and URL without observing individual apps via KVO.
 @MainActor
 final class ExternalAttachmentFiles {
@@ -98,6 +110,7 @@ final class ExternalAttachmentFiles {
         files.removeAll()
     }
 }
+#endif
 
 /// Track the subscript a card read. Updating a normal observable dictionary
 /// would also invalidate the layout of every other card in the transcript.
@@ -160,7 +173,14 @@ final class AttachmentStore {
     private(set) var failures: [String: String] = [:]
     private(set) var downloading: Set<String> = []
     var message: String?
+    #if os(macOS)
     @ObservationIgnored private let windows = NSMapTable<NSWindow, AttachmentWindowState>.weakToWeakObjects()
+    private let externalFiles = ExternalAttachmentFiles()
+    @ObservationIgnored private var pinned: [NSPanel] = []
+    #else
+    /// The original Quick Look shows, leased until the preview closes.
+    private var quickLookLease: AttachmentOriginalLease?
+    #endif
     private var staging: [String: [StagedAttachment]] = [:]
     @ObservationIgnored private var jobs: [String: Download] = [:]
     @ObservationIgnored private var previews: [PreviewKey: PreviewJob] = [:]
@@ -171,12 +191,10 @@ final class AttachmentStore {
     @ObservationIgnored private var cache: AttachmentCache?
     @ObservationIgnored private var maintenance: Task<Void, Never>?
     @ObservationIgnored private let previewQueue = AttachmentPreviewQueue()
-    private let externalFiles = ExternalAttachmentFiles()
     @ObservationIgnored private var metadataJobs: Set<String> = []
     @ObservationIgnored private var removedPosts: Set<String> = []
     @ObservationIgnored private var revokedFiles: Set<String> = []
     @ObservationIgnored private var permittedChannels: Set<String>?
-    @ObservationIgnored private var pinned: [NSPanel] = []
     @ObservationIgnored private var client: MattermostClient?
     @ObservationIgnored private var accountID: String?
     @ObservationIgnored private var generation = UUID()
@@ -188,7 +206,9 @@ final class AttachmentStore {
         let id = UUID()
         let file: MMFile
         let files: [MMFile]
+        #if os(macOS)
         weak var window: NSWindow?
+        #endif
     }
 
     init(cacheRoot: URL? = nil, supportRoot: URL? = nil) {
@@ -217,7 +237,10 @@ final class AttachmentStore {
         for job in jobs.values { job.task.cancel() }
         for job in previews.values { job.task.cancel() }
         previews = [:]; indexing = []; unavailablePreviews = []; unavailableThumbnails = []; unrenderable = []
-        previewURLs = AttachmentValues(); thumbnailURLs = AttachmentValues(); externalFiles.removeAll()
+        previewURLs = AttachmentValues(); thumbnailURLs = AttachmentValues()
+        #if os(macOS)
+        externalFiles.removeAll()
+        #endif
         if let old = cache { scheduleMaintenance { await old.invalidate() } }
         cache = nil
         jobs = [:]; downloading = []; metadataJobs = []
@@ -226,8 +249,10 @@ final class AttachmentStore {
         self.accountID = accountID
         records = [:]; detailsByID = AttachmentValues(); localFiles = [:]; failures = [:]; staging = [:]
         windowStates.forEach { $0.resetFocus() }; message = nil
+    #if os(macOS)
         for panel in pinned { panel.close() }
         pinned = []
+    #endif
         guard let accountID else { return }
         do {
             let stored = try disk.withDatabase(accountID) { try $0.loadAttachments() }
@@ -352,8 +377,10 @@ final class AttachmentStore {
                 state.hoveredFiles.contains(where: { ids.contains($0.id) }) ||
                 state.previewRequest?.files.contains(where: { ids.contains($0.id) }) == true { state.resetFocus() }
         }
+    #if os(macOS)
         for panel in pinned where panel.identifier.map({ ids.contains($0.rawValue) }) == true { panel.close() }
         pinned.removeAll { !$0.isVisible }
+    #endif
         updateIndex { try $0.deleteAttachmentRecords(ids) }
     }
 
@@ -786,6 +813,7 @@ final class AttachmentStore {
         return false
     }
 
+    #if os(macOS)
     private var windowStates: [AttachmentWindowState] {
         windows.objectEnumerator()?.allObjects.compactMap { $0 as? AttachmentWindowState } ?? []
     }
@@ -804,9 +832,33 @@ final class AttachmentStore {
         let items = (files + [file]).filter { ids.insert($0.id).inserted }
         state.previewRequest = PreviewRequest(file: file, files: items, window: window)
     }
+    #else
+    private var windowStates: [AttachmentWindowState] { [] }
+
+    var quickLookURL: URL? {
+        get { quickLookLease?.url }
+        set { if newValue == nil { quickLookLease?.release(); quickLookLease = nil } }
+    }
+
+    // shortcut: previews only this file; swiping through `files` needs each original downloaded first.
+    func quickLook(_ file: MMFile, among files: [MMFile] = [], in source: AttachmentWindowState? = nil) {
+        let current = generation
+        Task {
+            do {
+                let original = try await acquireOriginal(file)
+                guard current == generation else { original.release(); return }
+                quickLookLease?.release()
+                quickLookLease = original
+            } catch where !(error is CancellationError) && (error as? URLError)?.code != .cancelled {
+                if current == generation { message = "Could not open \(file.name). \(error.localizedDescription)" }
+            } catch {}
+        }
+    }
+    #endif
 
     func cancelDownload(_ file: MMFile) { jobs[file.id]?.task.cancel() }
 
+    #if os(macOS)
     func saveAs(_ file: MMFile) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = (file.name as NSString).lastPathComponent
@@ -820,6 +872,7 @@ final class AttachmentStore {
             }
         }
     }
+    #endif
 
     func export(_ file: MMFile, to destination: URL) async throws {
         let original = try await acquireOriginal(file)
@@ -840,6 +893,7 @@ final class AttachmentStore {
         }.value
     }
 
+    #if os(macOS)
     func open(_ file: MMFile) {
         Task {
             do {
@@ -850,6 +904,7 @@ final class AttachmentStore {
             } catch { message = "Could not open \(file.name). \(error.localizedDescription)" }
         }
     }
+    #endif
 
     func notificationImage(for file: MMFile) async -> URL? {
         guard let cache, file.isImage || (file.isPDF && info(for: file)?.isPlot == true) else { return nil }
@@ -865,6 +920,7 @@ final class AttachmentStore {
         } catch { return nil }
     }
 
+    #if os(macOS)
     func copyPNG(_ file: MMFile) {
         Task {
             do {
@@ -905,6 +961,7 @@ final class AttachmentStore {
             } catch { if current == generation { message = error.localizedDescription } }
         }
     }
+    #endif
 
     func originalMessage(for file: MMFile) async throws -> JumpRoute {
         let record = try await libraryRecord(file.id)
@@ -969,6 +1026,7 @@ final class AttachmentStore {
         }
     }
 
+    #if os(macOS)
     func pickFiles(for key: String) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -1000,6 +1058,7 @@ final class AttachmentStore {
         }
         return true
     }
+    #endif
 
     func uploadStaged(_ items: [StagedAttachment], in channelID: String) async throws -> [String] {
         guard let client, let accountID else { throw URLError(.notConnectedToInternet) }

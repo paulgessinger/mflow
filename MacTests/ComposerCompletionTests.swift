@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import XCTest
 @testable import MFlow
@@ -43,6 +45,18 @@ final class ComposerCompletionTests: XCTestCase {
         let results = ranking.suggestions(Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0) }), query: "ann", members: members)
         XCTAssertEqual(results.map(\.id), ["ann9", "anna", "ann0", "ann1", "ann2", "ann3", "ann4"])
         XCTAssertEqual(results.first?.displayName, "Updated")
+    }
+
+    func testTypedSmileyConversion() {
+        func converted(_ new: String, _ old: String) -> String? { ComposerToken.convertingSmiley(typed: new, after: old)?.text }
+        XCTAssertEqual(converted("hi :) ", "hi :)"), "hi 🙂 ")
+        XCTAssertEqual(ComposerToken.convertingSmiley(typed: "hi :) ", after: "hi :)")?.caret, NSRange(location: 6, length: 0))
+        XCTAssertEqual(converted("a :), b", "a :) b"), "a 🙂, b")
+        XCTAssertEqual(ComposerToken.convertingSmiley(typed: "a :), b", after: "a :) b")?.caret, NSRange(location: 5, length: 0))
+        XCTAssertNil(converted("hi :)x", "hi :)"))
+        XCTAssertNil(converted("hi :", "hi :)"))
+        XCTAssertNil(converted("`:) ", "`:)"))
+        XCTAssertNil(converted("x:) ", "x:)"))
     }
 
     func testSmileyBoundariesAndLiterals() {
@@ -108,6 +122,7 @@ final class ComposerCompletionTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     func testInboxAndChannelEditorsKeepFocusAndCompleteWithKeyboard() async throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
@@ -237,4 +252,5 @@ final class ComposerCompletionTests: XCTestCase {
             XCTAssertEqual(submits, priorSubmits + 1, "Return sends a manually completed shortcode")
         }
     }
+    #endif
 }

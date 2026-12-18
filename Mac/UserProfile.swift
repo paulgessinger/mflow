@@ -2,21 +2,6 @@ import AppKit
 import MFlowCore
 import SwiftUI
 
-extension ChatStore {
-    func profile(for reference: MessageReference) async throws -> MMUser? {
-        switch reference {
-        case .author(let id):
-            if let known = users[id] ?? inbox.authors[id] ?? (user?.id == id ? user : nil) { return known }
-            return try await client?.users(ids: [id])[id]
-        case .person(let name):
-            let matches: (MMUser) -> Bool = { $0.username.caseInsensitiveCompare(name) == .orderedSame }
-            if let known = users.values.first(where: matches) ?? inbox.authors.values.first(where: matches) { return known }
-            return try await client?.user(named: name)
-        case .channel: return nil
-        }
-    }
-}
-
 extension MMCustomStatus {
     var symbol: String {
         if emoji.isEmpty { return "💬" }

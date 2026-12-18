@@ -2,47 +2,6 @@ import AppKit
 import MFlowCore
 import SwiftUI
 
-struct JumpQuery: Equatable {
-    let text: String
-    let channel: String?
-    let author: String?
-    let before: String?
-    let fileKind: String?
-    let dateLimit: Date?
-    let commandsOnly: Bool
-
-    init(_ input: String) {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        commandsOnly = trimmed.first == ">"
-        var channel: String?, author: String?, before: String?, kind: String?
-        var words: [String] = []
-        let body = commandsOnly ? String(trimmed.dropFirst()) : trimmed
-        for token in body.split(whereSeparator: \.isWhitespace).map(String.init) {
-            if token.hasPrefix("in:") { channel = String(token.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: "#")) }
-            else if token.hasPrefix("from:") { author = String(token.dropFirst(5)).trimmingCharacters(in: CharacterSet(charactersIn: "@")) }
-            else if token.hasPrefix("before:") { before = String(token.dropFirst(7)) }
-            else if token == "has:pdf" || token == "has:plot" { kind = String(token.dropFirst(4)) }
-            else { words.append(token) }
-        }
-        if let before {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd"
-            dateLimit = formatter.date(from: before)
-        } else { dateLimit = nil }
-        self.channel = channel; self.author = author; self.before = before; self.fileKind = kind
-        text = words.joined(separator: " ")
-    }
-    var serverTerms: String {
-        [text, channel.flatMap { $0.isEmpty ? nil : "in:" + $0 }, author.flatMap { $0.isEmpty ? nil : "from:" + $0 },
-         before.flatMap { $0.isEmpty ? nil : "before:" + $0 }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-    }
-    var fileTerms: String {
-        if fileKind == "plot" && serverTerms.isEmpty { return "after:1970-01-01" }
-        return [serverTerms, fileKind == "pdf" ? "ext:pdf" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-    }
-}
-
 private enum JumpSection: String, CaseIterable { case conversations = "Conversations", files = "Files", messages = "Messages", commands = "Commands" }
 private enum JumpAction {
     case open(JumpRoute)

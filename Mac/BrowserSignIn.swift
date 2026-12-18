@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import AuthenticationServices
 import MFlowCore
 
@@ -8,12 +12,17 @@ final class BrowserSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
     private var task: Task<String, Error>?
     private var browser: ASWebAuthenticationSession?
     private var callback: CheckedContinuation<URL, Error>?
-    private var window: NSWindow?
+    private var window: ASPresentationAnchor?
 
     func signIn(server: URL, provider: DesktopLogin.Provider) async throws -> String {
         try Task.checkCancellation()
         guard task == nil else { throw BrowserError.alreadySigningIn }
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { throw BrowserError.noWindow }
+        #if os(macOS)
+        let window = NSApp.keyWindow ?? NSApp.mainWindow
+        #else
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        #endif
+        guard let window else { throw BrowserError.noWindow }
         self.window = window
 
         let id = UUID()
@@ -100,7 +109,13 @@ final class BrowserSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        #if os(macOS)
         window ?? ASPresentationAnchor()
+        #else
+        // A UIWindow needs a scene, so iOS has no empty fallback window.
+        guard let window else { preconditionFailure("signIn stores the key window before it starts the session") }
+        return window
+        #endif
     }
 
     private enum BrowserError: LocalizedError {

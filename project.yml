@@ -3,6 +3,7 @@ options:
   xcodeVersion: "27.2"
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.0"
 packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle.git
@@ -109,6 +110,90 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).mac.tests"
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MFlow.app/Contents/MacOS/MFlow"
+  MFlowiOS:
+    type: application
+    platform: iOS
+    sources:
+      - iOS
+      # Stores and sign-in shared with the Mac app. Keep AppKit-only code in them behind #if os(macOS).
+      - Mac/ChatStore.swift
+      - Mac/InboxStore.swift
+      - Mac/InboxPolicy.swift
+      - Mac/WorkspaceDisk.swift
+      - Mac/WorkspaceDatabase.swift
+      - Mac/WorkspaceTables.swift
+      - Mac/AttachmentDisk.swift
+      - Mac/AttachmentCache.swift
+      - Mac/AttachmentStore.swift
+      - Mac/AttachmentTransfers.swift
+      - Mac/AttachmentRendering.swift
+      - Mac/AttachmentCards.swift
+      - Mac/AvatarStore.swift
+      - Mac/EmojiStore.swift
+      - Mac/ReactionPills.swift
+      - Mac/ComposerSuggestions.swift
+      - Mac/TypingIndicator.swift
+      - Mac/ComposerMessageEdit.swift
+      - Mac/ComposerPreview.swift
+      - Mac/DraftSync.swift
+      - Mac/ChannelTimeline.swift
+      - Mac/ChannelUnreadActivity.swift
+      - Mac/ThreadDirectory.swift
+      - Mac/MessageInline.swift
+      - Mac/MessageReference.swift
+      - Mac/ChannelMarkdown.swift
+      - Mac/SidebarPreferences.swift
+      - Mac/UnreadBadge.swift
+      - Mac/BroadcastWarning.swift
+      - Mac/WorkspaceIntegration.swift
+      - Mac/BrowserSignIn.swift
+      - Mac/Favorites.swift
+      - Mac/SignInView.swift
+      - Shared/TransferMailbox.swift
+      - path: Mac/StandardEmoji.tsv
+        buildPhase: resources
+      - Mac/Assets.xcassets
+      - path: Packaging/AppIcon/MFlow.icon
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: SwiftMath
+      - package: HighlightSwift
+      - package: MFlowCore
+    settings:
+      base:
+        PRODUCT_NAME: MFlow
+        PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER)"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: MFlow
+  MFlowiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    # Mac tests of the shared stores, run again on iOS. Keep AppKit-only tests in them behind #if os(macOS).
+    sources:
+      - MacTests/ChatStoreTests.swift
+      - MacTests/InboxStoreTests.swift
+      - MacTests/WorkspaceDiskTests.swift
+      - MacTests/AttachmentCacheTests.swift
+      - MacTests/BrowserSignInTests.swift
+      - MacTests/ComposerCompletionTests.swift
+      - MacTests/AttachmentTransferPolicyTests.swift
+      - MacTests/PresentationFixture.swift
+      - MacTests/TestPDF.swift
+    dependencies:
+      - target: MFlowiOS
+      - package: MFlowCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).ios.tests"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MFlow.app/MFlow"
 schemes:
   MFlow:
     build:
@@ -116,3 +201,9 @@ schemes:
         MFlow: all
     test:
       targets: [MFlowMacTests]
+  MFlowiOS:
+    build:
+      targets:
+        MFlowiOS: all
+    test:
+      targets: [MFlowiOSTests]

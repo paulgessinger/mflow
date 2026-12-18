@@ -73,7 +73,7 @@ extension ChatStore {
             guard current() else { return }
             if let move {
                 if move.previousCustomCategory != nil || move.changesMuteTo != nil {
-                    guard confirmMove(move, channel: channel, team: name), current() else { return }
+                    guard await confirmMove(move, channel: channel, team: name), current() else { return }
                 }
                 let confirmed = try await client.applyFavoriteMove(move)
                 // Even a superseded PUT is the rollback point for the next edit.
@@ -92,7 +92,7 @@ extension ChatStore {
         }
     }
 
-    private func confirmMove(_ move: MMFavoriteMove, channel: MMChannel, team: String) -> Bool {
+    private func confirmMove(_ move: MMFavoriteMove, channel: MMChannel, team: String) async -> Bool {
         var details = [String]()
         if let name = move.previousCustomCategory {
             details.append("Mattermost will remove this conversation from “\(name)”. Removing the favorite later won’t restore that placement.")
@@ -100,12 +100,18 @@ extension ChatStore {
         if let muted = move.changesMuteTo {
             details.append("Mattermost will also \(muted ? "mute" : "unmute") this conversation.")
         }
+        let title = "Move \(channel.workspaceTitle) in \(team)?"
+        let message = details.joined(separator: "\n\n")
+        #if os(iOS)
+        return await Confirmation.ask(title, message: message, action: "Move")
+        #else
         let alert = NSAlert()
-        alert.messageText = "Move \(channel.workspaceTitle) in \(team)?"
-        alert.informativeText = details.joined(separator: "\n\n")
+        alert.messageText = title
+        alert.informativeText = message
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Move")
         return alert.runModal() == .alertSecondButtonReturn
+        #endif
     }
 }
 
@@ -133,6 +139,8 @@ struct FavoriteControl: View {
                     .help(scope == nil ? "Choose the teams where this conversation is a favorite" : action)
                     .onChange(of: scope == nil ? channel.id : nil) { if choosingTeams { choosingTeams = false } }
                     .popover(isPresented: $choosingTeams) {
+                        // The team chooser uses the AppKit search field in SearchPicker; iOS has no compact control.
+                        #if os(macOS)
                         VStack(spacing: 0) {
                             SearchChoiceList(prompt: "Find a team", choices: store.favoriteTeams.map {
                                 PickerChoice(id: $0.id, title: $0.name, enabled: store.inbox.favorites.byTeam[$0.id] != nil)
@@ -148,6 +156,7 @@ struct FavoriteControl: View {
                                 .disabled(store.inbox.favoritesIncomplete).padding(10)
                             }
                         }
+                        #endif
                     }
             } else if let scope {
                 Button(action, systemImage: icon) { change([scope], adding: !starred) }

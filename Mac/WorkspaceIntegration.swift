@@ -1,5 +1,9 @@
+#if os(macOS)
 import AppKit
 import Carbon.HIToolbox
+#else
+import UIKit
+#endif
 import CoreSpotlight
 import MFlowCore
 import Observation
@@ -25,9 +29,11 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
     static let shared = WorkspaceIntegration()
     weak var store: ChatStore?
     var pendingRoute: PendingRoute?
+    #if os(macOS)
     var shareFiles: [URL] = []
     var showShare = false
     private var processing: Set<UUID> = []
+    #endif
     private struct NotificationAction {
         let account: String
         let item: String?
@@ -40,16 +46,21 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
     }
     private var pendingActions = [NotificationAction]()
     private var authorizedAccount: String?
+    #if os(macOS)
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var hotKey: EventHotKeyRef?
-    private var offered: Set<String> = []
     private let mailboxQueue = DispatchQueue(label: "MFlow.share-directory", qos: .utility)
+    #else
+    @ObservationIgnored private var badge: Int?
+    #endif
+    private var offered: Set<String> = []
     private let searchIndex = WorkspacePostIndex()
     @ObservationIgnored var openInbox: (() -> Void)?
 
     func start(store: ChatStore) {
         self.store = store
+        #if os(macOS)
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: "MFlow Inbox")
@@ -71,6 +82,9 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
         }, 1, &eventType, nil, nil)
         RegisterEventHotKey(UInt32(kVK_ANSI_M), UInt32(controlKey | optionKey),
                             EventHotKeyID(signature: signature, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        #else
+        guard UNUserNotificationCenter.current().delegate == nil else { return }
+        #endif
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
@@ -81,15 +95,19 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
                                         intentIdentifiers: [], options: []),
                                         UNNotificationCategory(identifier: "attachment", actions: [reply, read, preview],
                                         intentIdentifiers: [], options: [])])
+        #if os(macOS)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(submissionArrived(_:)),
             name: .init("com.paulgessinger.MFlow.delivery"), object: nil)
+        #endif
     }
 
+    #if os(macOS)
     @objc private func toggleInbox() {
         guard let button = statusItem?.button else { return }
         if popover.isShown { popover.performClose(nil) }
         else { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
     }
+    #endif
 
     func reveal(_ route: JumpRoute) {
         pendingRoute = PendingRoute(route: route)
@@ -97,9 +115,13 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func showWorkspace() {
+        #if os(macOS)
         popover.performClose(nil)
         openInbox?()
         NSApp.activate()
+        #else
+        openInbox?()
+        #endif
     }
 
     func update(_ store: ChatStore) {
@@ -112,12 +134,28 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         let count = store.inbox.conversationCount
+        #if os(macOS)
         NSApp.dockTile.badgeLabel = store.inbox.settings.showBadge && count > 0 ? String(count) : nil
         statusItem?.button?.title = count == 0 ? "" : " " + String(count)
+        #else
+        let shown = store.inbox.settings.showBadge ? count : 0
+        if badge != shown {
+            badge = shown
+            UNUserNotificationCenter.current().setBadgeCount(shown)
+        }
+        #endif
         if store.inbox.settings.notificationsEnabled, authorizedAccount != account {
             authorizedAccount = account
-            Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) }
+            Task {
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
+                #if os(iOS)
+                // iOS drops a badge set before permission, so set it again.
+                badge = nil
+                if let store = self.store { update(store) }
+                #endif
+            }
         }
+        #if os(macOS)
         let channels = store.channels, recent = store.recentThreads, lastThreads = store.lastThreads
         mailboxQueue.async {
             let destinations = channels.map { channel in
@@ -138,25 +176,33 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
                 for id in jobs where store.localAccount == account { await self.deliver(id) }
             }
         }
+        #endif
     }
 
     func clear(account: String) {
+        #if os(macOS)
         WorkspaceWindows.shared.clear()
-        authorizedAccount = nil
-        offered = []
-        pendingActions = []
         showShare = false
         shareFiles = []
         NSApp.dockTile.badgeLabel = nil
         statusItem?.button?.title = ""
+        #else
+        badge = 0
+        UNUserNotificationCenter.current().setBadgeCount(0)
+        #endif
+        authorizedAccount = nil
+        offered = []
+        pendingActions = []
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         searchIndex.clear()
+        #if os(macOS)
         // Wait for any publication for the old account before erasing its shared directory.
         mailboxQueue.sync {
             if let dir = try? TransferMailbox.root, FileManager.default.fileExists(atPath: dir.path) {
                 try? FileManager.default.removeItem(at: dir)
             }
         }
+        #endif
     }
 
     func removeChannelFromIndex(_ channel: String, account: String) {
@@ -184,7 +230,12 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
 
     func notify(pending: [MMPost], store: ChatStore) async {
         guard store.inbox.settings.notificationsEnabled, !pending.isEmpty, let me = store.user, let account = store.localAccount else { return }
+        #if os(macOS)
         let focus = await MFlowFocusFilter.activeMode(fallback: store.inbox.settings.focusMode)
+        #else
+        // iOS has no MFlow Focus filter; the system Focus silences notifications there.
+        let focus = store.inbox.settings.focusMode
+        #endif
         for post in pending {
             guard let channel = store.channel(withID: post.channelID), !offered.contains(post.id),
                   store.inbox.shouldNotify(post, in: channel, user: me) else { continue }
@@ -257,6 +308,7 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    #if os(macOS)
     @objc private func submissionArrived(_ note: Notification) {
         if let raw = note.object as? String, let id = UUID(uuidString: raw) { Task { await deliver(id) } }
     }
@@ -308,13 +360,19 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    #endif
+
     func handle(_ url: URL) {
+        #if os(macOS)
         if url.isFileURL { presentShare([url]); return }
+        #endif
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.scheme == "mflow",
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return }
         let values = parts.path.split(separator: "/").map(String.init)
         switch (parts.host, values.count) {
+        #if os(macOS)
         case ("deliver", 1): if let id = UUID(uuidString: values[0]) { Task { await deliver(id) } }
+        #endif
         case ("channel", 1): reveal(.channel(values[0]))
         case ("message", 2): reveal(.message(channelID: values[0], postID: values[1]))
         case ("thread", 2): reveal(.thread(channelID: values[0], rootID: values[1]))
@@ -322,12 +380,14 @@ final class WorkspaceIntegration: NSObject, UNUserNotificationCenterDelegate {
         default: break
         }
     }
+    #if os(macOS)
     func presentShare(_ urls: [URL]) {
         for url in urls where url.isFileURL && !shareFiles.contains(url) { shareFiles.append(url) }
         showShare = !shareFiles.isEmpty
         openInbox?()
         NSApp.activate()
     }
+    #endif
 }
 
 /// Spotlight submissions and their fingerprints share one serial order, including removals.

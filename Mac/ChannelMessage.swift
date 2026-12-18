@@ -1,34 +1,6 @@
 import AppKit
-import HighlightSwift
 import MFlowCore
 import SwiftUI
-
-struct UnreadMessagesDivider: View {
-    static func firstUnread(in posts: [MMPost], after boundary: Date?, excluding rootID: String? = nil) -> MMPost? {
-        // A never-opened channel starts at the bottom. A known unread thread with a zero
-        // cursor starts at its first reply, even if its complete history arrived after opening.
-        guard let boundary, rootID != nil || boundary.timeIntervalSince1970 > 0 else { return nil }
-        return posts.first { $0.id != rootID && $0.createdAt > boundary }
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            line
-            Text("New messages")
-                .font(.caption.weight(.semibold)).fixedSize()
-                .padding(.horizontal, 9).padding(.vertical, 3)
-                .background(Color.accentColor.opacity(0.13), in: Capsule())
-            line
-        }
-        .foregroundStyle(Color.accentColor)
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .accessibilityElement(children: .ignore).accessibilityLabel("Unread messages start here")
-    }
-
-    private var line: some View {
-        Capsule().fill(Color.accentColor.opacity(0.8)).frame(height: 1.5)
-    }
-}
 
 struct CompactPost: View {
     let post: MMPost
@@ -116,16 +88,6 @@ struct QueuedAttachments: View {
     }
 }
 
-enum PostAction {
-    case react(String, add: Bool), save, pin, edit, delete
-}
-
-struct PostActions {
-    let savedIDs: Set<String>
-    let active: Bool
-    let perform: @MainActor (PostAction, MMPost) -> Void
-}
-
 /// Release the editor, attachment focus and thumbnail leases while keeping
 /// the same space in the scroll view. Only the active transcript needs them.
 struct TranscriptAccessory<Content: View>: View {
@@ -140,10 +102,6 @@ struct TranscriptAccessory<Content: View>: View {
             Color.clear.frame(height: height)
         }
     }
-}
-
-extension EnvironmentValues {
-    @Entry var postActions: PostActions? = nil
 }
 
 /// Keep message actions and the composer's edit buffer scoped to this transcript.
@@ -228,7 +186,6 @@ struct ChannelMessageRow: View {
     @Environment(\.postActions) private var actions
     private var saved: Bool { actions?.savedIDs.contains(post.id) == true }
     private func perform(_ action: PostAction) { actions?.perform(action, post) }
-    @Environment(EmojiStore.self) private var emoji: EmojiStore?
     @State private var hovered = false
     @State private var hasHovered = false
     @State private var emojiPicker = false
@@ -297,31 +254,7 @@ struct ChannelMessageRow: View {
     }
     private var author: String { store.users[post.userID]?.displayName ?? (post.userID.isEmpty ? "System" : "Member " + String(post.userID.prefix(6))) }
     @ViewBuilder private var reactionButtons: some View {
-        let groups = Dictionary(grouping: post.reactions, by: \.emojiName)
-        ForEach(groups.keys.sorted(), id: \.self) { name in
-            let reactions = groups[name] ?? []
-            let selected = reactions.contains { $0.userID == store.user?.id }
-            let names = reactions.map { reaction in
-                (store.users[reaction.userID] ?? store.inbox.authors[reaction.userID])?.displayName
-                    ?? "Member " + String(reaction.userID.prefix(6))
-            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            Button { perform(.react(name, add: !selected)) } label: {
-                HStack(spacing: 3) {
-                    if let symbol = EmojiSearch.unicode(for: name) { Text(verbatim: symbol) }
-                    else if let artwork = emoji?.artwork(named: name) {
-                        EmojiImage(artwork: artwork).frame(width: 14, height: 14)
-                    }
-                    else { Text(verbatim: ":\(name):") }
-                    Text(reactions.count, format: .number)
-                }.font(.caption.weight(.medium)).padding(.horizontal, 7)
-                    .modifier(ReactionPillSize())
-                    .accessibilityLabel(":\(name):, \(reactions.count) reactions")
-            }.buttonStyle(.plain)
-                .modifier(ReactionPillAppearance(selected: selected))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityHint(selected ? "Remove your reaction" : "Add your reaction")
-                .help(([":\(name):"] + names).joined(separator: "\n"))
-        }
+        ReactionPills(post: post, store: store) { perform(.react($0, add: $1)) }
         AddReactionPill(post: post, userID: store.user?.id, messageHovered: hovered)
     }
 }
@@ -409,11 +342,8 @@ private struct MessageActionBar: View {
         let post = controls.post
         let userID = controls.store.user?.id
         let glyph = EmojiSearch.unicode(for: name)
-        // Mattermost accepts aliases such as +1 and thumbsup. Toggle the existing spelling.
-        let existing = post.reactions.filter { $0.emojiName == name || (glyph != nil && EmojiSearch.unicode(for: $0.emojiName) == glyph) }
-        let mine = existing.first { $0.userID == userID }
-        let choice = mine?.emojiName ?? existing.first?.emojiName ?? name
-        let label = mine == nil ? "React with :\(choice):" : "Remove :\(choice):"
+        let (choice, mine) = post.quickReaction(name, userID: userID)
+        let label = mine ? "Remove :\(choice):" : "React with :\(choice):"
         return Button {
             actions?.toggleReaction(choice, post: post, userID: userID)
         } label: {
@@ -425,7 +355,7 @@ private struct MessageActionBar: View {
             }.frame(width: 16, height: 16)
         }
         .accessibilityLabel(label).help(label)
-        .accessibilityAddTraits(mine == nil ? [] : .isSelected)
+        .accessibilityAddTraits(mine ? .isSelected : [])
     }
 
     var body: some View {
@@ -494,63 +424,6 @@ private struct MessageActionMenu: View {
     }
 }
 
-private struct ReactionPillSize: ViewModifier {
-    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 20
-
-    func body(content: Content) -> some View {
-        content.frame(height: height).contentShape(Capsule())
-    }
-}
-
-private struct ReactionPillAppearance: ViewModifier {
-    let selected: Bool
-    @State private var hovered = false
-
-    func body(content: Content) -> some View {
-        let tint: Color = selected ? .accentColor : .secondary
-        let opacity = selected ? 0.18 : 0.12
-        content
-            .background(tint.opacity(hovered ? opacity * 2 : opacity), in: Capsule())
-            .overlay {
-                if selected {
-                    Capsule().strokeBorder(Color.accentColor, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(Capsule())
-            .onTranscriptHover(duringScroll: false) { hovered = $0 }
-            .pointerStyle(hovered ? .link : .default)
-    }
-}
-
-/// What the channel timeline shows of a thread: who replied, how much, and the latest line.
-struct ThreadSummary: Equatable {
-    let root: MMPost
-    let count: Int
-    let unread: Int
-    let participants: [String]
-    let latest: MMPost?
-
-    /// The collapsed timeline and channel read markers use only top-level posts.
-    static func roots(in posts: [MMPost]) -> [MMPost] { posts.filter { $0.rootID.isEmpty } }
-
-    static func summaries(in posts: [MMPost], unread: (String) -> Int) -> [String: ThreadSummary] {
-        let replies = Dictionary(grouping: posts.filter { !$0.rootID.isEmpty }, by: \.rootID)
-        var result: [String: ThreadSummary] = [:]
-        for root in posts where root.rootID.isEmpty {
-            let loaded = replies[root.id] ?? []
-            let unreadCount = unread(root.id)
-            let count = max(root.replyCount, loaded.count, unreadCount)
-            guard count > 0 else { continue }
-            var people: [String] = []
-            for reply in loaded.reversed() where !people.contains(reply.userID) { people.append(reply.userID) }
-            result[root.id] = ThreadSummary(root: root, count: count, unread: unreadCount, participants: Array(people.prefix(3).reversed()),
-                                            latest: loaded.last)
-        }
-        return result
-    }
-}
-
 struct ThreadChip: View {
     let summary: ThreadSummary
     let store: ChatStore
@@ -594,135 +467,5 @@ struct ThreadChip: View {
         .accessibilityLabel(Text("Open thread, ^[\(summary.count) reply](inflect: true)"))
         .accessibilityValue(summary.unread > 0 ? Text("^[\(summary.unread) unread reply](inflect: true)") : Text(""))
         .help(summary.unread > 0 ? Text("Open thread · ^[\(summary.unread) unread reply](inflect: true)") : Text("Open thread"))
-    }
-}
-
-struct ChannelMarkdown: View {
-    @Environment(EmojiStore.self) private var emoji: EmojiStore?
-    @Environment(\.profileStore) private var store
-    let text: String
-    var body: some View {
-        if MessageInline.isEmojiOnly(text, resolvesShortcode: { name in
-            EmojiSearch.unicode(for: name) != nil || emoji?.artwork(named: name) != nil
-        }) {
-            MessageText(source: text, size: MessageInline.largeEmojiSize)
-                .font(.system(size: MessageInline.largeEmojiSize))
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        } else {
-            markdown
-        }
-    }
-
-    @ViewBuilder private var markdown: some View {
-        let blocks = Self.blocks(text)
-        if blocks.count == 1, case let .paragraph(paragraph) = blocks[0] {
-            inline(paragraph)
-        } else {
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    switch block {
-                    case .code(let text, let language):
-                        ScrollView(.horizontal) {
-                            Group {
-                                if let language {
-                                    CodeText(text).highlightMode(.languageAliasIgnoreIllegal(language))
-                                } else {
-                                    Text(verbatim: text)
-                                }
-                            }
-                            .font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(8)
-                        }.background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 6))
-                    case .heading(let level, let text):
-                        inline(text).font(level == 1 ? .title2 : level == 2 ? .title3 : .headline).fontWeight(.semibold)
-                    case .quote(let text):
-                        HStack(spacing: 8) {
-                            RoundedRectangle(cornerRadius: 2).fill(.tertiary).frame(width: 3)
-                            inline(text).foregroundStyle(.secondary)
-                        }.fixedSize(horizontal: false, vertical: true)
-                    case .rule: Divider().padding(.vertical, 3)
-                    case .paragraph(let text): inline(text)
-                    }
-                }
-            }
-        }
-    }
-    @ViewBuilder private func inline(_ text: String) -> some View {
-        let message = MessageText(source: text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        if text.contains("/pl/") || text.localizedCaseInsensitiveContains(".gif") {
-            VStack(alignment: .leading, spacing: 4) {
-                message
-                if text.contains("/pl/"), let server = store?.client?.server {
-                    ForEach(MessagePermalink.ids(in: text, server: server), id: \.self) { id in
-                        LinkedMessagePreview(id: id)
-                    }
-                }
-                if text.localizedCaseInsensitiveContains(".gif") {
-                    let client = store?.client
-                    ForEach(MessageInline.gifURLs(in: text, client: client).prefix(3), id: \.self) { url in
-                        InlineGIF(url: url, client: client)
-                    }
-                }
-            }
-        } else { message }
-    }
-    enum Block: Equatable { case paragraph(String), heading(Int, String), quote(String), code(String, language: String?), rule }
-    static func blocks(_ text: String) -> [Block] {
-        var result: [Block] = []
-        var lines: [String] = []
-        var quote = false
-        var fence: (marker: Character, length: Int, language: String?)?
-        func flush() {
-            guard !lines.isEmpty else { return }
-            let body = lines.joined(separator: "\n")
-            if let fence {
-                result.append(.code(body, language: fence.language))
-            } else {
-                result.append(quote ? .quote(body) : .paragraph(body))
-            }
-            lines.removeAll(keepingCapacity: true)
-        }
-        for line in text.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let marker = trimmed.first
-            if let marker, marker == "`" || marker == "~" {
-                let length = trimmed.prefix(while: { $0 == marker }).count
-                let info = trimmed.dropFirst(length)
-                if let open = fence {
-                    if marker == open.marker, length >= open.length, info.isEmpty {
-                        flush()
-                        fence = nil
-                        continue
-                    }
-                } else if length >= 3 {
-                    flush()
-                    let language = info.split(maxSplits: 1, whereSeparator: { $0.isWhitespace }).first?.lowercased()
-                    fence = (marker, length, language)
-                    quote = false
-                    continue
-                }
-            }
-            if fence != nil { lines.append(line); continue }
-            if trimmed.isEmpty { flush(); quote = false; continue }
-            let isQuote = trimmed.hasPrefix(">")
-            if isQuote != quote { flush(); quote = isQuote }
-            if isQuote {
-                lines.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
-                continue
-            }
-            let level = trimmed.prefix(while: { $0 == "#" }).count
-            if (1...6).contains(level), trimmed.dropFirst(level).first == " " {
-                flush()
-                result.append(.heading(level, String(trimmed.dropFirst(level + 1))))
-            } else if trimmed.count >= 3, Set(trimmed).count == 1, marker == "-" || marker == "*" || marker == "_" {
-                flush(); result.append(.rule)
-            } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
-                let indent = line.prefix(while: { $0.isWhitespace })
-                lines.append(indent + "•  " + trimmed.dropFirst(2))
-            } else { lines.append(line) }
-        }
-        flush()
-        return result
     }
 }

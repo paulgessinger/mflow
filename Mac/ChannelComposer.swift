@@ -148,22 +148,6 @@ struct ChannelComposer: View {
     }
 }
 
-struct ComposerPreview: View {
-    let text: String
-    @State private var contentHeight: CGFloat = 22
-
-    var body: some View {
-        ScrollView {
-            ChannelMarkdown(text: ComposerToken.finishingSmiley(in: text))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 3)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(160, max(22, contentHeight)))
-    }
-}
-
 struct ComposerPreviewButton: View {
     let text: String
     @Binding var previewing: Bool
@@ -226,64 +210,6 @@ struct EditLastMessage: ViewModifier {
         .alert("Edit last message", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var messageEdit: ComposerMessageEdit? = nil
-}
-
-/// Each transcript owns its edit buffer; the regular draft can still change in another window.
-@MainActor @Observable final class ComposerMessageEdit {
-    private(set) var post: MMPost?
-    var text = ""
-    private(set) var saving = false
-    private(set) var error: String?
-
-    var canSave: Bool {
-        guard let post, !saving else { return false }
-        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !post.files.isEmpty || !post.fileIDs.isEmpty
-    }
-    func begin(_ post: MMPost) {
-        guard self.post == nil else { return }
-        self.post = post
-        text = post.message
-        error = nil
-    }
-    func cancel() {
-        guard !saving else { return }
-        post = nil
-        text = ""
-        error = nil
-    }
-    func save(in store: ChatStore) async {
-        guard let post, canSave, post.userID == store.user?.id else { return }
-        saving = true
-        do {
-            try await store.editMessage(text, postID: post.id)
-            saving = false
-            cancel()
-        } catch {
-            saving = false
-            self.error = error.localizedDescription
-        }
-    }
-}
-
-struct RemoteDraftAttachments: View {
-    let store: ChatStore
-    let key: String
-
-    var body: some View {
-        ForEach(store.draftFileIDs(in: key), id: \.self) { id in
-            let name = store.drafts[key]?.base?.files.first { $0.id == id }?.name ?? "Attached file"
-            HStack {
-                Label(name, systemImage: "paperclip")
-                Button { store.removeDraftAttachment(id, in: key) } label: {
-                    Image(systemName: "xmark.circle")
-                }.buttonStyle(.borderless).accessibilityLabel("Remove \(name)")
-            }.font(.caption)
-        }
     }
 }
 

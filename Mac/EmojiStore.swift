@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import ImageIO
 import MFlowCore
 import SwiftUI
@@ -215,6 +219,26 @@ struct EmojiImage: View {
     }
 }
 
+extension EmojiArtwork {
+    fileprivate func play(in layer: CALayer) {
+        layer.removeAnimation(forKey: "frames")
+        let animation = CAKeyframeAnimation(keyPath: "contents")
+        animation.values = frames + [frames.last!]
+        animation.keyTimes = (keyTimes + [1]).map { NSNumber(value: $0) }
+        animation.calculationMode = .discrete
+        animation.duration = duration
+        animation.repeatCount = plays
+        #if os(iOS)
+        // iOS strips removable animations when the app moves to the background.
+        animation.isRemovedOnCompletion = false
+        #endif
+        layer.contentsGravity = .resizeAspect
+        layer.contents = frames.last
+        layer.add(animation, forKey: "frames")
+    }
+}
+
+#if os(macOS)
 private struct EmojiPlayback: NSViewRepresentable {
     let artwork: EmojiArtwork
 
@@ -228,17 +252,8 @@ private struct EmojiPlayback: NSViewRepresentable {
 
         private func play() {
             guard let layer else { return }
-            layer.removeAnimation(forKey: "frames")
-            guard let artwork, window != nil else { return }
-            let animation = CAKeyframeAnimation(keyPath: "contents")
-            animation.values = artwork.frames + [artwork.frames.last!]
-            animation.keyTimes = (artwork.keyTimes + [1]).map { NSNumber(value: $0) }
-            animation.calculationMode = .discrete
-            animation.duration = artwork.duration
-            animation.repeatCount = artwork.plays
-            layer.contentsGravity = .resizeAspect
-            layer.contents = artwork.frames.last
-            layer.add(animation, forKey: "frames")
+            guard let artwork, window != nil else { layer.removeAnimation(forKey: "frames"); return }
+            artwork.play(in: layer)
         }
     }
 
@@ -252,6 +267,33 @@ private struct EmojiPlayback: NSViewRepresentable {
 
     func updateNSView(_ player: Player, context: Context) { player.artwork = artwork }
 }
+#else
+private struct EmojiPlayback: UIViewRepresentable {
+    let artwork: EmojiArtwork
+
+    final class Player: UIView {
+        var artwork: EmojiArtwork? {
+            didSet { if artwork !== oldValue { play() } }
+        }
+
+        override func didMoveToWindow() { super.didMoveToWindow(); play() }
+
+        private func play() {
+            guard let artwork, window != nil else { layer.removeAnimation(forKey: "frames"); return }
+            artwork.play(in: layer)
+        }
+    }
+
+    func makeUIView(context: Context) -> Player {
+        let player = Player()
+        player.isUserInteractionEnabled = false
+        player.isAccessibilityElement = false
+        return player
+    }
+
+    func updateUIView(_ player: Player, context: Context) { player.artwork = artwork }
+}
+#endif
 
 /// The picker and the composer use the same canonical Mattermost names and search order.
 struct EmojiSearch {
@@ -493,31 +535,5 @@ actor InlineGIFLoader {
               let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= Self.limit
         else { throw URLError(.badServerResponse) }
         return try Data(contentsOf: file)
-    }
-}
-
-struct InlineGIF: View {
-    let url: URL
-    let client: MattermostClient?
-    @Environment(\.postActions) private var actions
-    @State private var artwork: EmojiArtwork?
-
-    var body: some View {
-        let active = actions?.active != false
-        Group {
-            if let artwork, active {
-                Link(destination: url) {
-                    EmojiImage(artwork: artwork)
-                        .frame(maxWidth: 320, maxHeight: 220)
-                        .clipShape(.rect(cornerRadius: 8))
-                }.buttonStyle(.plain).accessibilityLabel("Open GIF")
-                    .contextMenu { CopyLinkButton(url: url) }
-            } else { Color.clear.frame(height: 0) }
-        }
-        .task(id: active) {
-            guard active, artwork == nil else { return }
-            let image = try? await InlineGIFLoader.shared.load(url, client: client)
-            if !Task.isCancelled { artwork = image }
-        }
     }
 }

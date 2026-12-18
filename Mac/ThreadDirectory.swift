@@ -67,6 +67,7 @@ extension ChatStore {
     }
 }
 
+#if os(macOS)
 /// Names the team a channel belongs to, with its icon. Direct messages have no team.
 /// Account-wide lists can keep this visible even when the sidebar is scoped.
 struct ChannelTeamTag: View {
@@ -439,3 +440,4 @@ struct InboxThreadsView: View {
         return .handled
     }
 }
+#endif

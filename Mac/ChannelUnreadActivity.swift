@@ -108,6 +108,7 @@ struct ChannelUnreadRequest: Identifiable {
     }
 }
 
+#if os(macOS)
 struct ChannelUnreadButton<Label: View>: View {
     let store: ChatStore
     let channel: MMChannel
@@ -130,6 +131,7 @@ struct ChannelUnreadButton<Label: View>: View {
             }
     }
 }
+#endif
 
 struct UnreadActivityRows {
     let threads: [ChannelThreadActivity]
@@ -181,6 +183,34 @@ struct UnreadActivityRows {
     }
 }
 
+struct UnreadMessagesDivider: View {
+    static func firstUnread(in posts: [MMPost], after boundary: Date?, excluding rootID: String? = nil) -> MMPost? {
+        // A never-opened channel starts at the bottom. A known unread thread with a zero
+        // cursor starts at its first reply, even if its complete history arrived after opening.
+        guard let boundary, rootID != nil || boundary.timeIntervalSince1970 > 0 else { return nil }
+        return posts.first { $0.id != rootID && $0.createdAt > boundary }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            line
+            Text("New messages")
+                .font(.caption.weight(.semibold)).fixedSize()
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background(Color.accentColor.opacity(0.13), in: Capsule())
+            line
+        }
+        .foregroundStyle(Color.accentColor)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Unread messages start here")
+    }
+
+    private var line: some View {
+        Capsule().fill(Color.accentColor.opacity(0.8)).frame(height: 1.5)
+    }
+}
+
+#if os(macOS)
 struct ChannelUnreadActivity: View {
     let store: ChatStore
     let request: ChannelUnreadRequest
@@ -322,3 +352,4 @@ struct ChannelUnreadActivity: View {
         }
     }
 }
+#endif
