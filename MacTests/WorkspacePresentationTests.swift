@@ -1375,6 +1375,34 @@ final class WorkspacePresentationTests: XCTestCase {
         XCTAssertNil(emoji.artwork(named: name))
     }
 
+    func testCustomEmojiLoadFromDiskWhenTheServerIsUnreachable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PresentationProtocol.self]
+        func store(server: String) throws -> EmojiStore {
+            let emoji = EmojiStore()
+            emoji.cacheDirectory = directory
+            emoji.configure(client: try MattermostClient(server: URL(string: server)!, token: "fixture", configuration: configuration))
+            return emoji
+        }
+        func artwork(_ emoji: EmojiStore) async throws -> EmojiArtwork? {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while emoji.artwork(named: "party-parrot") == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            return emoji.artwork(named: "party-parrot")
+        }
+        let fetched = try await artwork(try store(server: "https://workspace.invalid"))
+        XCTAssertNotNil(fetched)
+        let catalog = directory.appending(component: "catalog.json")
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !FileManager.default.fileExists(atPath: catalog.path), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)), ["catalog.json", "parrot"])
+
+        // The fixture server refuses every other host, so this launch has only the disk.
+        let cached = try await artwork(try store(server: "https://offline.invalid"))
+        XCTAssertEqual(cached?.frames.count, 2)
+    }
+
     func testEmojiArtworkSurvivesHandoffAndEvictsOlderFramesAtItsBudget() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [PresentationProtocol.self]

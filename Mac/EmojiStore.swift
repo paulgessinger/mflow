@@ -33,6 +33,16 @@ final class EmojiArtwork: Sendable {
 private actor EmojiDecoder {
     static let shared = EmojiDecoder()
 
+    func cached(at file: URL) -> EmojiArtwork? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? decode(data)
+    }
+
+    func store(_ data: Data, at file: URL) {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+    }
+
     func decode(_ data: Data, inlineGIF: Bool = false) throws -> EmojiArtwork {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else {
             throw CocoaError(.fileReadCorruptFile)
@@ -116,6 +126,9 @@ final class EmojiStore {
     @ObservationIgnored private var client: MattermostClient?
     @ObservationIgnored private var catalogTask: Task<Void, Never>?
     @ObservationIgnored private var retryCatalog = Date.distantPast
+    /// Where this server's emoji list and images persist across launches; nil keeps them in memory only.
+    // shortcut: the folder has no size limit, like the avatars; trim it like AttachmentCache if it grows large.
+    @ObservationIgnored var cacheDirectory: URL?
 
     init(cacheByteLimit: Int = 32 * 1024 * 1024) { self.cacheByteLimit = cacheByteLimit }
 
@@ -139,12 +152,19 @@ final class EmojiStore {
 
     func loadCatalog() {
         guard catalog == nil, catalogTask == nil, Date.now >= retryCatalog, let client else { return }
+        let file = cacheDirectory?.appending(component: "catalog.json")
         catalogTask = Task {
+            // Show the emoji known last time at once; the server's list replaces them when it arrives.
+            if let file, let saved = await EmojiSearch.cachedCatalog(at: file), !Task.isCancelled {
+                catalog = saved.ids
+                searchIndex = saved.index
+            }
             do {
                 let (ids, index) = try await EmojiSearch.loadCatalog(using: client)
                 try Task.checkCancellation()
                 catalog = ids
                 searchIndex = index
+                if let file { await EmojiSearch.saveCatalog(ids, to: file) }
             } catch {
                 guard !Task.isCancelled else { return }
                 retryCatalog = .now.addingTimeInterval(10)
@@ -169,12 +189,20 @@ final class EmojiStore {
         }
         guard let client, entry.task == nil, entry.retryAfter <= .now else { return nil }
         entries[id] = entry
+        let file = imageFile(id)
         entry.task = Task {
             defer { entry.task = nil }
             do {
+                if let file, let cached = await EmojiDecoder.shared.cached(at: file) {
+                    try Task.checkCancellation()
+                    retain(cached, for: id)
+                    entry.artwork = cached
+                    return
+                }
                 let data = try await client.emojiImage(id: id)
                 let artwork = try await EmojiDecoder.shared.decode(data)
                 try Task.checkCancellation()
+                if let file { await EmojiDecoder.shared.store(data, at: file) }
                 retain(artwork, for: id)
                 entry.artwork = artwork
             } catch {
@@ -183,6 +211,13 @@ final class EmojiStore {
         }
         return nil
     }
+    /// An emoji's image file, named by its id. Recreating an emoji on the server gives it a new id.
+    private func imageFile(_ id: String) -> URL? {
+        // The id comes from the server, so only a plain one may name a file.
+        guard !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        return cacheDirectory?.appending(component: id)
+    }
+
     /// Keep the decoded result alive across the asynchronous handoff to SwiftUI. A discretionary
     /// cache can discard it before the observing view gets its first opportunity to draw it.
     private func retain(_ artwork: EmojiArtwork, for id: String) {
@@ -333,6 +368,18 @@ struct EmojiSearch {
         try Task.checkCancellation()
         let ids = Dictionary(entries.map { ($0.name, $0.id) }, uniquingKeysWith: { _, latest in latest })
         return (ids, EmojiSearch(customNames: ids.keys))
+    }
+
+    @concurrent static func cachedCatalog(at file: URL) async -> (ids: [String: String], index: EmojiSearch)? {
+        guard let data = try? Data(contentsOf: file),
+              let ids = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
+        return (ids, EmojiSearch(customNames: ids.keys))
+    }
+
+    @concurrent static func saveCatalog(_ ids: [String: String], to file: URL) async {
+        guard let data = try? JSONEncoder().encode(ids) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
     }
 
     static func unicode(for name: String) -> String? { unicodeByName[name] }

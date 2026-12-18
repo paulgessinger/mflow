@@ -449,6 +449,9 @@ final class ChatStore {
         accountPrefix = directory.map { $0 + "." } ?? ""
         inbox.accountPrefix = accountPrefix
         avatars.serverDirectory = directory
+        let emojiRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appending(path: "MFlow/emoji", directoryHint: .isDirectory)
+        emoji.cacheDirectory = directory.flatMap { emojiRoot?.appending(component: $0, directoryHint: .isDirectory) } ?? emojiRoot
         let workspace = directory.map { baseDisk.scoped(to: $0) } ?? baseDisk
         disk = workspace
         attachments.useWorkspaceDisk(workspace, serverDirectory: directory)

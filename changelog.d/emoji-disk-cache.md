@@ -1,0 +1,1 @@
+- Show custom emoji right after launch: their list and images now stay on disk between launches.
