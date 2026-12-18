@@ -369,8 +369,8 @@ final class NativeMessageCell: NSTableCellView {
                 badge.stringValue = status.symbol
                 needsLayout = true
             }
-            badge.toolTip = status.summary
-            badge.setAccessibilityLabel(status.summary)
+            badge.toolTip = status.tooltip
+            badge.setAccessibilityLabel(status.tooltip)
         } else if statusBadge != nil {
             statusBadge?.removeFromSuperview()
             statusBadge = nil

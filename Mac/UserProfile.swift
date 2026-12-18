@@ -24,6 +24,10 @@ extension MMCustomStatus {
         return EmojiSearch.unicode(for: emoji) ?? ":\(emoji):"
     }
     var summary: String { text.isEmpty ? symbol : symbol + " " + text }
+    var tooltip: String {
+        guard let expiresAt else { return summary }
+        return summary + "\n" + String(localized: "Until \(expiresAt.formatted(date: .abbreviated, time: .shortened))")
+    }
 }
 
 extension View {
@@ -46,7 +50,7 @@ struct CustomStatusBadge: View {
                     Text(verbatim: status.symbol).lineLimit(1).font(.callout)
                 }
             }
-            .help(status.summary).accessibilityLabel(status.summary)
+            .help(status.tooltip).accessibilityLabel(status.tooltip)
         }
     }
 }

@@ -1,0 +1,1 @@
+- Status tooltips show when a custom status expires, in an "Until" row below the status.
