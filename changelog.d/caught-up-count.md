@@ -1,0 +1,1 @@
+- The sidebar's caught-up row now uses the plural, such as “197 channels caught up” instead of “197 caught-up channel”.

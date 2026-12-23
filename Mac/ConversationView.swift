@@ -601,7 +601,8 @@ struct ConversationView: View {
                 disclosure(showAllDirect ? "Show fewer" : "\(channels.count - visible.count) more", open: showAllDirect) { showAllDirect.toggle() }
             }
             if !quiet.isEmpty {
-                disclosure(showQuiet ? "Hide caught-up channels" : "^[\(quiet.count) caught-up channel](inflect: true)", open: showQuiet) { showQuiet.toggle() }
+                // Inflection leaves "caught-up channel" singular, so only the noun is inflected.
+                disclosure(showQuiet ? "Hide caught-up channels" : "^[\(quiet.count) channel](inflect: true) caught up", open: showQuiet) { showQuiet.toggle() }
             }
         } header: {
             HStack {
