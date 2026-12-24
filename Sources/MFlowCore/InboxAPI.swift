@@ -193,7 +193,9 @@ extension MattermostClient {
         return byID.values.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
-    public func followedThreads(userID: String, teamID: String, unreadOnly: Bool = false, excludeDirect: Bool = false) async throws -> [MMFollowedThread] {
+    /// `since` leaves out threads without a new reply or a change to their read or follow state after that time.
+    public func followedThreads(userID: String, teamID: String, unreadOnly: Bool = false, excludeDirect: Bool = false,
+                                since: Date? = nil) async throws -> [MMFollowedThread] {
         struct Page: Decodable { let threads: [MMFollowedThread]? }
         let size = 100
         var threads: [MMFollowedThread] = []
@@ -203,6 +205,7 @@ extension MattermostClient {
             try Task.checkCancellation()
             var query = [URLQueryItem(name: "per_page", value: String(size)), .init(name: "unread", value: String(unreadOnly)),
                          .init(name: "threadsOnly", value: "true")]
+            if let since { query.append(.init(name: "since", value: String(Int64(since.timeIntervalSince1970 * 1_000)))) }
             if excludeDirect { query.append(.init(name: "excludeDirect", value: "true")) }
             if let cursor { query.append(.init(name: "before", value: cursor)) }
             let page: Page = try await get(["users", userID, "teams", teamID, "threads"], query: query)

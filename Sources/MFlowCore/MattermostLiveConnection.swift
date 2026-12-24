@@ -8,6 +8,9 @@ public struct MMLiveEvent: Decodable, Sendable {
     public var updatedUser: MMUser? { data?.user?.profile }
     public var presence: MMPresence? { data?.status.flatMap(MMPresence.init(rawValue:)) }
     public var userID: String? { data?.userID }
+    public var unfollowedThreadID: String? {
+        event == "thread_follow_changed" && data?.state == .bool(false) ? data?.threadID : nil
+    }
     /// The server sends the changed categories as a JSON string, including
     /// the complete Favorites category when a channel moves into or out of it.
     public struct CategoryUpdate: Decodable, Sendable {
@@ -45,7 +48,11 @@ public struct MMLiveEvent: Decodable, Sendable {
         let status: String?
         let post: String?
         let updatedCategories: String?
-        enum CodingKeys: String, CodingKey { case channelID = "channel_id", userID = "user_id", user, status, post, updatedCategories }
+        let threadID: String?
+        let state: MMJSONValue?
+        enum CodingKeys: String, CodingKey {
+            case channelID = "channel_id", userID = "user_id", threadID = "thread_id", user, status, post, updatedCategories, state
+        }
     }
 }
 

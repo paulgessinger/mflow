@@ -130,6 +130,8 @@ struct InboxSnapshot: Codable, Sendable {
     var hasLoadedMemberships = false
     var localThreadReads: [String: [String: Date]]?
     var favorites: FavoriteDirectory?
+    /// When each team's followed threads were last listed in full.
+    var threadsLoaded: [String: Date]?
 
     func unreadReplyCount(_ thread: MMFollowedThread) -> Int {
         max(thread.unreadReplies, keptUnread?.contains("thread-" + thread.id) == true ? 1 : 0)
@@ -491,6 +493,17 @@ final class InboxStore {
         }
     }
 
+    func removeThread(_ id: String) {
+        mergeThreadMemberships([:], teamIDs: [:], replacing: [id], previous: snapshot.threads)
+    }
+
+    func setThreadsLoaded(_ date: Date?, team: String) {
+        var loaded = snapshot.threadsLoaded ?? [:]
+        loaded[team] = date
+        snapshot.threadsLoaded = loaded
+        onChange?()
+    }
+
     private func loadSettings(userID: String) {
         let bytes = UserDefaults.standard.data(forKey: "inbox.settings." + accountPrefix + userID)
         settings = bytes.flatMap { try? JSONDecoder().decode(InboxSettings.self, from: $0) } ?? InboxSettings()
@@ -630,6 +643,7 @@ final class InboxStore {
                 }
                 updated.snoozed = snapshot.snoozed.filter { $0.value > .now }
                 updated.localThreadReads = snapshot.localThreadReads
+                updated.threadsLoaded = snapshot.threadsLoaded
                 var unreadKeys = Set(updated.items.map(\.id))
                 for channel in self.channels {
                     guard let member = updated.memberships[channel.id] else { continue }

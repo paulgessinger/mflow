@@ -1,0 +1,1 @@
+- Threads no longer downloads every followed thread again each time you open it or come back from a thread. "Refreshing threads…" now shows only until the full list has loaded once.

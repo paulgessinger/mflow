@@ -1448,6 +1448,7 @@ extension ChatStore {
         if removed {
             if started { WorkspaceIntegration.shared.removeIndex(for: post) }
             attachments.removeAttachments(forPostID: post.id)
+            inbox.removeThread(post.id)
             recentEvents.removeValue(forKey: post.id)
         }
         let isNew = event == "posted"
@@ -1521,6 +1522,7 @@ extension ChatStore {
         case "channel_viewed", "channel_updated", "channel_member_updated", "user_added", "user_removed",
              "thread_updated", "thread_read_changed", "thread_follow_changed", "preferences_changed",
              "reaction_added", "reaction_removed", "post_unread", "channel_created", "direct_added", "group_added":
+            if let id = event.unfollowedThreadID { inbox.removeThread(id) }
             if event.event == "thread_follow_changed" { threadFollowRevision += 1 }
             if event.event == "preferences_changed" { scheduleDraftSync() }
             if let id = event.channelID { channelRevisions[id, default: 0] += 1 }

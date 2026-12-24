@@ -2,44 +2,57 @@ import MFlowCore
 import SwiftUI
 
 extension ChatStore {
-    /// A complete catalog is only needed when the Threads screen is visible.
+    /// Whether every team's followed threads have been listed at least once.
+    var hasThreadDirectory: Bool {
+        guard let loaded = inbox.snapshot.threadsLoaded else { return false }
+        return channels.allSatisfy { $0.teamID.isEmpty || loaded[$0.teamID] != nil }
+    }
+
+    /// A complete catalog is only needed when the Threads screen is visible. Each team is stored as it
+    /// arrives, so leaving the screen keeps the finished ones, and later visits ask only for changes.
     func refreshThreadDirectory() async throws {
         guard let client, let user, !isOffline, !channels.isEmpty else { return }
-        let previous = inbox.snapshot.threads
         var teams = Set(channels.map(\.teamID).filter { !$0.isEmpty })
         if teams.isEmpty { teams = Set(try await client.teamIDs(userID: user.id)) }
 
-        var fetched: [String: MMFollowedThread] = [:]
-        var teamIDs: [String: String] = [:]
-        var completed = Set<String>()
-        var denied = Set<String>()
+        var includesDirect = false
         var error: Error?
         for team in teams.sorted() {
             try Task.checkCancellation()
             guard self.client === client else { throw CancellationError() }
+            let previous = inbox.snapshot.threads
+            let started = Date.now
+            // shortcut: threads edited, unfollowed or deleted elsewhere while disconnected stay as they were
+            // for up to an hour. Follow them up one by one if that shows.
+            let loaded = inbox.snapshot.threadsLoaded?[team].flatMap { (0..<3_600).contains(started.timeIntervalSince($0)) ? $0 : nil }
+            // Team lists include DMs and group messages by default. If the first team
+            // fails, the next successful request still needs to include them.
+            var direct = !includesDirect
+            var threads: [MMFollowedThread] = []
+            var denied = false
             do {
-                // Team lists include DMs and group messages by default. If the first team
-                // fails, the next successful request still needs to include them.
-                let threads = try await client.followedThreads(userID: user.id, teamID: team, excludeDirect: !completed.isEmpty)
-                completed.insert(team)
-                for thread in threads {
-                    fetched[thread.id] = thread
-                    teamIDs[thread.id] = team
-                }
+                // The extra hour allows for a clock that differs from the server's.
+                threads = try await client.followedThreads(userID: user.id, teamID: team, excludeDirect: includesDirect,
+                                                           since: loaded?.addingTimeInterval(-3_600))
+                includesDirect = true
             } catch let failure {
                 if (failure as? MattermostError)?.isUnauthorized == true { throw failure }
-                if case let MattermostError.http(status, _) = failure, [403, 404].contains(status) { denied.insert(team) }
                 error = failure
+                guard case let MattermostError.http(status, _) = failure, [403, 404].contains(status) else { continue }
+                denied = true
+                direct = false
             }
+            try Task.checkCancellation()
+            guard self.client === client else { throw CancellationError() }
+            let covered = Set(channels.filter { $0.teamID == team || (direct && $0.teamID.isEmpty) }.map(\.id))
+            let fetched = Dictionary(threads.filter { covered.contains($0.post.channelID) }.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+            var replace = Set(fetched.keys)
+            if loaded == nil || denied { replace.formUnion(previous.values.filter { covered.contains($0.post.channelID) }.map(\.id)) }
+            inbox.mergeThreadMemberships(fetched, teamIDs: fetched.mapValues { _ in team }, replacing: replace, previous: previous)
+            if denied { inbox.setThreadsLoaded(nil, team: team) }
+            // A thread in a channel that isn't known yet has to be listed again once it is.
+            else if loaded == nil, threads.allSatisfy({ channel(withID: $0.post.channelID) != nil }) { inbox.setThreadsLoaded(started, team: team) }
         }
-        try Task.checkCancellation()
-        guard self.client === client else { throw CancellationError() }
-        let covered = Set(channels.filter { channel in
-            channel.teamID.isEmpty ? !completed.isEmpty : completed.contains(channel.teamID) || denied.contains(channel.teamID)
-        }.map(\.id))
-        fetched = fetched.filter { covered.contains($0.value.post.channelID) }
-        let replace = Set(previous.values.filter { covered.contains($0.post.channelID) }.map(\.id)).union(fetched.keys)
-        inbox.mergeThreadMemberships(fetched, teamIDs: teamIDs.filter { fetched[$0.key] != nil }, replacing: replace, previous: previous)
         if let error { throw error }
     }
 
@@ -256,7 +269,8 @@ struct InboxThreadsView: View {
         .task(id: Request(user: store.user?.id, inboxUser: store.inbox.snapshot.userID, channels: Set(store.channels.map(\.id)), offline: store.isOffline,
                           revision: store.threadFollowRevision, retry: retry)) {
             loadError = nil
-            loading = !store.isOffline
+            // Later refreshes are short and the list is already there, so they stay quiet.
+            loading = !store.isOffline && !store.hasThreadDirectory
             do { try await store.refreshThreadDirectory() }
             catch { if !Task.isCancelled { loadError = error.localizedDescription } }
             if !Task.isCancelled { loading = false }
