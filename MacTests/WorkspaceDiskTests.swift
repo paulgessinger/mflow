@@ -135,9 +135,11 @@ final class WorkspaceDiskTests: XCTestCase {
                                                             post(501, in: "b", root: "p500", message: "A reply")]])
         snapshot.inbox = InboxSnapshot(userID: "me", localThreadReads: ["b": ["p500": Date(timeIntervalSince1970: 501)]])
         snapshot.inbox?.favorites = FavoriteDirectory(byTeam: ["team": ["a"]])
+        snapshot.inbox?.threadsLoaded = ["team": Date(timeIntervalSince1970: 502)]
         try disk.save(snapshot)
         let reload = WorkspaceDisk(root: root)
         let saved = try XCTUnwrap(reload.load("me"))
+        XCTAssertEqual(saved.inbox?.threadsLoaded, snapshot.inbox?.threadsLoaded)
         XCTAssertEqual(saved.inbox?.favorites, snapshot.inbox?.favorites)
         XCTAssertEqual(saved.inbox?.localThreadReads, snapshot.inbox?.localThreadReads)
         XCTAssertTrue(saved.history.isEmpty)

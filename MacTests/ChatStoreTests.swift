@@ -690,6 +690,8 @@ final class ChatStoreTests: XCTestCase {
 
 private struct Step: Sendable {
     var started: XCTestExpectation?
+    /// Whether the request should ask only for changes since an earlier one.
+    var since: Bool?
     let method: String
     let path: String
     let body: Data
@@ -729,6 +731,7 @@ private final class ChatFixture: URLProtocol {
         step.started?.fulfill()
         XCTAssertEqual(request.httpMethod, step.method)
         XCTAssertEqual(url.path, step.path)
+        if let since = step.since { XCTAssertEqual(url.query()?.contains("since=") == true, since, url.path) }
         if let error = step.networkError { client?.urlProtocol(self, didFailWithError: URLError(error)); return }
         let response = HTTPURLResponse(url: url, statusCode: step.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -738,6 +741,54 @@ private final class ChatFixture: URLProtocol {
 }
 
 extension ChatStoreTests {
+    @MainActor
+    func testThreadDirectoryKeepsFinishedTeamsAndThenAsksOnlyForChanges() async throws {
+        func followed(_ id: String, in channel: String, replies: Int = 1) -> [String: Any] {
+            ["id": id, "post": ["id": id, "channel_id": channel, "user_id": "me", "message": id, "create_at": 1],
+             "last_viewed_at": 1, "last_reply_at": 1, "unread_replies": 0, "reply_count": replies]
+        }
+        func list(_ team: String, since: Bool, _ threads: [[String: Any]], status: Int = 200) throws -> Step {
+            var step = try Step("GET", "users/me/teams/\(team)/threads", ["threads": threads], status: status)
+            step.since = since
+            return step
+        }
+        let connection = try client(steps: [
+            // Leaving the screen, like an expired sign-in, cuts a refresh short.
+            list("alpha", since: false, [followed("one", in: "a"), followed("two", in: "a"), followed("private", in: "dm")]),
+            list("beta", since: false, [], status: 401),
+            list("alpha", since: true, [followed("one", in: "a", replies: 2)]),
+            list("beta", since: false, [followed("three", in: "b"), followed("four", in: "b")]),
+            list("alpha", since: true, []), list("beta", since: true, [])
+        ])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let me = try decoder.decode(MMUser.self, from: Data(#"{"id":"me","username":"me"}"#.utf8))
+        let channels = try decoder.decode([MMChannel].self, from: JSONSerialization.data(withJSONObject:
+            [("a", "O", "alpha"), ("b", "O", "beta"), ("dm", "D", "")].map { id, type, team in
+                ["id": id, "name": id, "display_name": id, "type": type, "team_id": team, "last_post_at": 1, "total_msg_count": 1]
+            }))
+        let store = ChatStore()
+        store.apply(WorkspaceSnapshot(user: me, channels: channels), client: connection)
+        func ids() -> Set<String> { Set(store.inbox.snapshot.threads.keys) }
+
+        do { try await store.refreshThreadDirectory(); XCTFail("The second team should fail") }
+        catch MattermostError.http(status: 401, message: _) {}
+        XCTAssertEqual(ids(), ["one", "two", "private"], "A refresh cut short keeps the teams it finished")
+        try await store.refreshThreadDirectory()
+        XCTAssertEqual(ids(), ["one", "two", "private", "three", "four"], "Unchanged threads stay listed")
+        XCTAssertEqual(store.inbox.snapshot.threads["one"]?.replyCount, 2)
+        try await store.refreshThreadDirectory()
+
+        // Lists of changes leave these out, so the live events have to remove them.
+        let root = #"{\"id\":\"three\",\"channel_id\":\"b\",\"user_id\":\"me\",\"message\":\"three\",\"create_at\":1}"#
+        for packet in [#"{"event":"thread_follow_changed","data":{"thread_id":"two","state":false}}"#,
+                       #"{"event":"thread_follow_changed","data":{"thread_id":"four","state":true}}"#,
+                       #"{"event":"post_deleted","data":{"post":""# + root + #""}}"#] {
+            await store.receive(try JSONDecoder().decode(MMLiveEvent.self, from: Data(packet.utf8)))
+        }
+        XCTAssertEqual(ids(), ["one", "private", "four"])
+    }
+
     @MainActor
     func testDraftSyncPreservesOfflineEditAndResolvesAThreadConflict() async throws {
         let prefs = "users/me/preferences"
